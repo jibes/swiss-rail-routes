@@ -44,6 +44,10 @@ test('a shared trip opens as planned, without replanning, and saves to Trips', a
   await page.goto(`./${hash}`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Shared T5');
   await expect(page.locator('.hero-times')).toContainText('09:04');
+  // Its map, and Back to it (0.69.0).
+  await page.getByRole('button', { name: 'Map', exact: true }).click();
+  await expect(page.locator('.mapview')).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Save trip' }).click();
   await expect(page).toHaveURL(/#\/trip\//);
   await page.getByRole('button', { name: 'Back', exact: true }).click();
@@ -59,6 +63,7 @@ test('route links: a template by name opens as a new trip', async ({ page }) => 
   await page.goto('./#/r/@bernina');
   await expect(page.getByText('Someone shared this route with you.')).toBeVisible();
   await expect(page.locator('.trip-line .station').first()).toContainText('St. Moritz');
+  await expect(page.locator('.eyebrow')).toHaveText('Mon, Nov 2, 2026 · from 08:00');
   await page.getByRole('button', { name: 'Plan this trip' }).click();
   await expect(page).toHaveURL(/#\/trip\/[\w-]+$/);
   const entries = page.locator('.trip-line .station.entry');
@@ -358,4 +363,43 @@ test('a stop of 0 min, from a replan or an older trip, reads as no stop', async 
     'aria-pressed',
     'false',
   );
+});
+
+test('a route link for a day gone, arriving by a time: both said, and kept (0.69.0)', async ({
+  page,
+}) => {
+  allowUnrecorded(page); // About what is shown: nothing is recorded for it.
+  await page.clock.install({ time: BEFORE });
+  await page.goto('./#/r/chur.9000~arosa.9233?d=2026-10-25&arr=18:00');
+  await expect(page.locator('.eyebrow')).toHaveText('Mon, Nov 2, 2026 · arrive by 18:00');
+  await expect(page.getByText(/^The link is for Sun, Oct 25, 2026, which is over/)).toBeVisible();
+  await page.getByRole('button', { name: 'Plan this trip' }).click();
+  await expect(page.getByLabel('Arrive by (time)')).toHaveValue('18:00');
+  await expect(page.locator('.when-field').last()).toHaveText('arrive by 18:00');
+});
+
+test('a trip planned days ago is checked as it is opened, and what moved said (0.69.0)', async ({
+  page,
+}) => {
+  await page.clock.install({ time: BEFORE });
+  const answer = recordAnswers(page);
+  await planShared(page, encodeTour({ ...acceptanceTours(FIXTURE_DATE).T5!, name: 'T5 check' }));
+  // The day before, the R62 leaves Interlaken Ost (09:04) two minutes later.
+  await page.clock.setSystemTime(new Date('2026-11-06T08:00:00Z'));
+  const body = answer().replaceAll('T08:04:00Z', 'T08:06:00Z');
+  let asked = 0;
+  await page.route(/\/trip$/, (r) => {
+    asked++;
+    return r.fulfill({ contentType: 'application/xml', body });
+  });
+  await page.reload();
+  await expect(page.getByText(/^The timetable has changed since you planned: /)).toContainText(
+    'R62 Interlaken Ost 09:04 → 09:06',
+  );
+  await expect(page.locator('.hero-times')).toContainText('09:06');
+  // Checked now: opened again, nothing is asked.
+  const before = asked;
+  await page.reload();
+  await expect(page.locator('.hero-times')).toContainText('09:06');
+  expect(asked).toBe(before);
 });

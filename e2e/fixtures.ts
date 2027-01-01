@@ -234,7 +234,10 @@ export async function newTrip(page: Page, ...stations: string[]) {
   await page.goto('./');
   await page.getByRole('button', { name: 'New trip' }).click();
   for (const [i, station] of stations.entries()) {
-    if (i) await page.getByRole('button', { name: 'Add a station' }).click();
+    // The second follows the start in the same search (0.69.0).
+    if (i > 1) await page.getByRole('button', { name: 'Add a station' }).click();
     await pick(page, station);
   }
+  // A start alone: the search, asking where to, closed.
+  if (stations.length === 1) await page.keyboard.press('Escape');
 }

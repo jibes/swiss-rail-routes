@@ -1,5 +1,6 @@
 // iCalendar (RFC 5545) with one event per ride section.
 import type { Connection } from '../model';
+import { badge } from '../say';
 
 const stamp = (iso: string) =>
   new Date(iso)
@@ -41,7 +42,7 @@ export function toIcs(tourName: string, chain: Connection[], uidBase: string, no
   chain.forEach((c, ci) =>
     c.sections.forEach((s, si) => {
       if (s.mode === 'walk' || !s.from.dep || !s.to.arr) return;
-      const what = [s.category, s.number ?? s.line].filter(Boolean).join(' ');
+      const what = badge(s);
       const platform = s.from.platform ? ` (${s.from.platform})` : '';
       lines.push(
         'BEGIN:VEVENT',

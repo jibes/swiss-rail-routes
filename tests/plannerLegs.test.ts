@@ -403,7 +403,7 @@ describe('the next connection, when it is far off', () => {
     expect(w).toMatchObject({
       severity: 'info',
       key: 'wSparse',
-      params: { gap: '4 h 30 min', at: '18:49' },
+      params: { gap: '4h30', at: '18:49' },
     });
     expect(w!.sectionIndex).toBe(0);
   });

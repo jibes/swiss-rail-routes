@@ -701,7 +701,7 @@ export function TripLine({
             </li>
           );
         })}
-        {act && live?.state.phase !== 'done' && (
+        {act && (
           <li className="addrow">
             <button type="button" onClick={act.add}>
               <span className="t" />

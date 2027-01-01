@@ -59,6 +59,14 @@ describe('noticesFor', () => {
     expect(list.map((n) => n.at)).toEqual([...list.map((n) => n.at)].sort((a, b) => a - b));
   });
 
+  it('a train going further than you: where it goes, and where you get off (0.69.0)', () => {
+    const on = structuredClone(trip);
+    on.chain.connections[0]!.sections[0]!.destination = 'Scuol-Tarasp';
+    const params = (x: typeof trip) => noticesFor(x, at('08:00'), templates, stop)[0]!.params;
+    expect(params(on)).toMatchObject({ to: 'Scuol-Tarasp', off: 'St. Moritz' });
+    expect(params(trip)).toMatchObject({ to: 'St. Moritz', off: '' });
+  });
+
   it("a highlight's side flips for the line ridden the other way", () => {
     const back = structuredClone(trip);
     const c = back.chain.connections[0]!;
@@ -204,7 +212,8 @@ describe('with what the trains report (0.68.0)', () => {
   it('a late train: its notices as late; a cancelled one: none to leave or get off', () => {
     const l = list(late('16:10', '18:10'));
     const dep = l.find((n) => n.kind === 'depart')!;
-    expect([dep.at, dep.params.time]).toEqual([at('16:00'), '16:10']);
+    // The timetable's time and how late, as on the screen (0.69.0).
+    expect([dep.at, dep.params.time]).toEqual([at('16:00'), '15:58 +12']);
     expect(l.find((n) => n.kind === 'exit')!.at).toBe(at('18:05'));
     const gone = list(late('15:58', '17:58', true));
     expect(gone.filter((n) => n.kind !== 'highlight')).toEqual([]);

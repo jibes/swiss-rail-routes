@@ -5,7 +5,9 @@ import { TEMPLATES } from '../data';
 import { useNow } from './useNow';
 import { useStopIndex } from './useStopIndex';
 import { lineName } from './TemplatePicker';
-import { useT } from '../store';
+import { usePrefs, useT } from '../store';
+import { longDate } from './format';
+import { anchorTime } from '../core/when';
 import { useTrips } from '../trips';
 import { dayOf, newTrip } from '../core/trip';
 import { staysOnDay } from '../core/stay';
@@ -31,6 +33,7 @@ export function SharedTour({
   legacy?: string;
 }) {
   const t = useT();
+  const lang = usePrefs((s) => s.lang);
   const add = useTrips((s) => s.add);
   const index = useStopIndex();
   const now = useNow();
@@ -57,6 +60,8 @@ export function SharedTour({
       </main>
     );
   const { id: _id, ...rest } = tour;
+  // The day it will be planned on: the link's, or today when that is gone (said, 0.69.0).
+  const day = tour.date >= dayOf(now) ? tour.date : dayOf(now);
   // A scenic line's stations as rings, as on the trip it becomes.
   const shown = { ...tour, waypoints: markRings(tour.waypoints) };
   return (
@@ -72,6 +77,13 @@ export function SharedTour({
         </h1>
         <p>{t('sharedTour')}</p>
       </header>
+      <p className="eyebrow">
+        {longDate(day, lang)} · {t('arriveBy' in tour.anchor ? 'byTime' : 'fromTime')}{' '}
+        {anchorTime(tour)}
+      </p>
+      {day !== tour.date && (
+        <p className="notice">{t('sharedDayGone', { date: longDate(tour.date, lang) })}</p>
+      )}
       <TripLine route={shown} rows={routeRows(shown)} warnings={[]} planning={false} />
       <div className="dock">
         <div className="dock-inner">

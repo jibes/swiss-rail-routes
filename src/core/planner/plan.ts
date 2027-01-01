@@ -1,5 +1,6 @@
 // Planner (SPEC §5): one OJP request per leg, filter by must-pass stops (and lines' modes),
 // score, chain legs with a beam, relax constraints step by step when a leg has no survivor.
+import { duration } from '../say';
 import type { GaData, RouteTemplate } from '../data';
 import type { Connection, LatLon, Leg, Tour, Waypoint } from '../model';
 import type { TripQuery } from '../ojp/request';
@@ -206,8 +207,6 @@ export function gapWarning(c: Connection, others: Connection[], legIndex: number
   const gap = Math.round((next - dep) / MIN);
   if (gap <= GAP_MIN) return [];
   const first = rides(c)[0];
-  const h = Math.floor(gap / 60);
-  const m = gap % 60;
   return [
     {
       type: 'sparse',
@@ -215,7 +214,7 @@ export function gapWarning(c: Connection, others: Connection[], legIndex: number
       legIndex,
       ...(first ? { sectionIndex: first[1] } : {}),
       key: 'wSparse',
-      params: { gap: m ? `${h} h ${m} min` : `${h} h`, at: zurichLocal(next).slice(11, 16) },
+      params: { gap: duration(gap), at: zurichLocal(next).slice(11, 16) },
     },
   ];
 }

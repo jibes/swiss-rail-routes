@@ -55,7 +55,7 @@ export function PlanNotices({
       )}
       {result?.failedLeg !== undefined && (
         <p role="alert" className="notice red">
-          <span>{t('legFailed', { n: result.failedLeg + 1, ...leg(result.failedLeg) })}</span>
+          <span>{t('legFailed', leg(result.failedLeg))}</span>
         </p>
       )}
       {result?.relaxed.map((r, i) => (

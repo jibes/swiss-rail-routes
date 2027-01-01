@@ -430,8 +430,8 @@ test('a delay is known on the list, and after a restart without the network', as
   await page.goto('./#/trips');
   await page.clock.runFor('16:00');
   const sub = page.locator('.card.live .sub');
-  await expect(sub).toContainText('09:11 · R62');
+  await expect(sub).toContainText('09:04 +7 · R62');
   answer = false;
   await page.reload();
-  await expect(sub).toContainText('09:11 · R62');
+  await expect(sub).toContainText('09:04 +7 · R62');
 });

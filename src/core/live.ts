@@ -23,6 +23,13 @@ export interface LiveStop {
 }
 
 /**
+ * A next step's time by the timetable, its delay said beside it ("09:04 +7"), as the line has it
+ * (0.69.0: the card said 09:11 +7, the list 09:11).
+ */
+export const onTime = (n: { at: number; delayMin: number }) =>
+  n.at - Math.max(0, n.delayMin) * 60_000;
+
+/**
  * The platform of a ride's end and whether it moved: the vehicle's report, else the one known as
  * the plan was made, against the timetable's. One taken back shows nothing.
  */

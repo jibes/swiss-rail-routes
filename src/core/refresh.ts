@@ -14,6 +14,7 @@ import {
   type PlannedChain,
 } from './planner/plan';
 import type { TripQuery } from './ojp/request';
+import { badge } from './say';
 import { stopKey } from './stops';
 import type { PlannedTrip, Trip } from './trip';
 import { warningsFor, type Warning } from './warnings';
@@ -70,6 +71,25 @@ export function chainWarnings(
 /** Said by the planner about the choice itself (other options, the stay's window): kept as said. */
 // `next-day` is no longer said (0.64.1): an old one is not carried on (review, 0.65.1).
 const CHOICE: ReadonlySet<Warning['type']> = new Set(['window-missed', 'sparse']);
+
+/**
+ * What moved when a trip's trains were asked again (0.69.0): each ride's departure, else its
+ * arrival, where the timetable's time is another now.
+ */
+export function movedTrains(before: Connection[], after: Connection[]) {
+  return before.flatMap((c, ci) =>
+    c.sections.flatMap((s, si) => {
+      const n = after[ci]?.sections[si];
+      if (!n || s.mode === 'walk') return [];
+      const moved = (a?: string, b?: string) => !!a && !!b && Date.parse(a) !== Date.parse(b);
+      if (moved(s.from.dep, n.from.dep))
+        return [{ line: badge(n), at: n.from.name, was: s.from.dep!, now: n.from.dep! }];
+      if (moved(s.to.arr, n.to.arr))
+        return [{ line: badge(n), at: n.to.name, was: s.to.arr!, now: n.to.arr! }];
+      return [];
+    }),
+  );
+}
 
 export async function refreshChain(trip: PlannedTrip, deps: RefreshDeps): Promise<Refreshed> {
   const asked = trip.chain.connections.flatMap((c, ci) =>
@@ -167,7 +187,7 @@ export async function refreshChain(trip: PlannedTrip, deps: RefreshDeps): Promis
         legIndex: ci,
         sectionIndex: si,
         key: 'wTrainGone',
-        params: { line: s.line ?? s.category ?? '', at: s.from.name },
+        params: { line: badge(s), at: s.from.name },
       });
   return {
     chain: {

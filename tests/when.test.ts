@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import type { Tour } from '../src/core/model';
+import { movedBy } from '../src/core/when';
 import { acceptDate, acceptTime, earliestDay, PAST_DAYS, timeOnDate } from '../src/core/when';
 
 const today = '2026-11-02';
@@ -38,5 +40,32 @@ describe('timeOnDate', () => {
     expect(timeOnDate(today, today, '09:05', '14:30')).toBe('14:30');
     expect(timeOnDate('2026-11-07', today, '09:05', '07:00')).toBe('07:00');
     expect(timeOnDate('2026-10-30', today, '09:05', '07:00')).toBe('07:00');
+  });
+});
+
+describe('movedBy', () => {
+  const route = (anchor: Tour['anchor']) =>
+    ({
+      date: '2026-12-31',
+      anchor,
+      waypoints: [{ stayUntil: '2026-12-31T23:30' }, {}],
+    }) as unknown as Tour;
+  it('an hour later late in the evening is the next day (0.69.0: it stopped at 23:59)', () => {
+    expect(movedBy(route({ departAt: '23:10' }), 60)).toMatchObject({
+      date: '2027-01-01',
+      anchor: { departAt: '00:10' },
+      waypoints: [{ stayUntil: '2027-01-01T23:30' }, {}],
+    });
+    expect(movedBy(route({ departAt: '08:10' }), 60)).toMatchObject({
+      date: '2026-12-31',
+      anchor: { departAt: '09:10' },
+    });
+  });
+  it('never back into the day before; a time to arrive by stays one', () => {
+    expect(movedBy(route({ departAt: '00:30' }), -60)).toMatchObject({
+      date: '2026-12-31',
+      anchor: { departAt: '00:00' },
+    });
+    expect(movedBy(route({ arriveBy: '18:00' }), 60).anchor).toEqual({ arriveBy: '19:00' });
   });
 });

@@ -11,7 +11,7 @@ export { MAP_STYLE } from './mapBase';
 import type { Connection } from '../core/model';
 import { accuracyArea, estimatedPosition, shownPosition } from '../core/position';
 import { stopKey } from '../core/stops';
-import { isLive, isPlanned } from '../core/trip';
+import { isLive, isPlanned, type Trip } from '../core/trip';
 import { mapName } from '../core/mapLabels';
 import { placeNames, type MapName } from './mapNames';
 import { stopSearch } from '../io/stops';
@@ -100,10 +100,22 @@ const emptyPoints = (p: [number, number] | null) => ({
     : [],
 });
 
-/** A trip's map: its saved connections, or its last plan while it has none. */
-export default function MapView({ id }: { id: string }) {
+/**
+ * A trip's map: its saved connections, or its last plan while it has none. `shared`: a trip someone
+ * shared, not in the list, with the way back to it (0.69.0).
+ */
+export default function MapView({
+  id,
+  shared,
+  back = () => go(`/trip/${id}`),
+}: {
+  id: string;
+  shared?: Trip;
+  back?: () => void;
+}) {
   const t = useT();
-  const trip = useTrips((s) => s.trips.find((x) => x.id === id));
+  const own = useTrips((s) => s.trips.find((x) => x.id === id));
+  const trip = shared ?? own;
   const tour = trip?.route;
   const tripChain = trip?.chain?.connections;
   const box = useRef<HTMLDivElement>(null);
@@ -453,7 +465,7 @@ export default function MapView({ id }: { id: string }) {
           className="icon map-back"
           aria-label={t('back')}
           // Up to the trip, as on every screen: the map may have been opened from a link.
-          onClick={() => go(`/trip/${id}`)}
+          onClick={back}
         >
           <Icon name="back" />
         </button>

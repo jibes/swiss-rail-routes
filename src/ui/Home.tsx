@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { expectedArrival, held, liveState } from '../core/live';
+import { expectedArrival, held, liveState, onTime } from '../core/live';
 import { autoName } from '../core/naming';
 import { stopKey } from '../core/stops';
 import { dayOf, isPlanned, newTrip, sortTrips, type Trip } from '../core/trip';
@@ -91,12 +91,13 @@ function nextStep(
   const n = s.next;
   const ride = n ? s.rides[n.ride] : undefined;
   if (!n || !ride) return undefined;
+  const at = `${hhmm(onTime(n))}${n.delayMin > 0 ? ` +${n.delayMin}` : ''}`;
   // As the trip's card says it (review, 0.65.0: the list still said the train gone).
   const stuck = held(s, now);
-  if (stuck) return `${hhmm(n.at)} · ${heldText(stuck, ride.s, t)}`;
+  if (stuck) return `${at} · ${heldText(stuck, ride.s, t)}`;
   return n.kind === 'board'
-    ? `${hhmm(n.at)} · ${badge(ride.s)}${n.stop.platform ? ` · ${t('platform', { p: n.stop.platform })}` : ''}`
-    : `${hhmm(n.at)} · ${t('nowAlight', { stop: n.stop.name })}`;
+    ? `${at} · ${badge(ride.s)}${n.stop.platform ? ` · ${t('platform', { p: n.stop.platform })}` : ''}`
+    : `${at} · ${t('nowAlight', { stop: n.stop.name })}`;
 }
 
 /**

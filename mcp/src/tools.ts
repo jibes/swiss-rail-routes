@@ -20,7 +20,7 @@ import {
   type StopMode,
   type StopSearch,
 } from '../../src/core/stops';
-import { newTrip, zurichTime } from '../../src/core/trip';
+import { changesOf, newTrip, zurichTime } from '../../src/core/trip';
 import { isSupplement, NOTICE_TYPES, type Warning } from '../../src/core/warnings';
 import { translate, type Lang } from '../../src/i18n';
 import {
@@ -302,15 +302,15 @@ export function createTools(deps: ToolDeps) {
       const stay = i < chain.connections.length - 1 ? legs[i]?.to.dwellMin : 0;
       return stay ? [...own, { type: 'stay' as const, at: legs[i]!.to.name, minutes: stay }] : own;
     });
-    const rides = steps.filter((s) => s.type === 'ride').length;
     const trip = newTrip('mcp', tour, legs, chain, new Date(now()));
     return {
       ...(recommended ? { recommended: true } : {}),
       departure: local(chain.dep),
       arrival: local(chain.arr),
       durationMin: minutes(chain.dep, chain.arr),
-      rides,
-      changes: Math.max(0, rides - 1),
+      rides: steps.filter((s) => s.type === 'ride').length,
+      // As the app counts: a train running on is no change, nor is a stay (0.69.0).
+      changes: changesOf(chain.connections),
       legs: steps,
       warnings: chain.warnings.map((w) => warningOf(w, chain, lang, templates)),
       notReached: notReached(tour, chain),
@@ -511,7 +511,7 @@ export function createTools(deps: ToolDeps) {
             ...new Set(
               left[0]!.warnings
                 .filter((w) => w.type === 'line-after-dark')
-                .map((w) => translate(lang, w.key, w.params)),
+                .map((w) => translate(lang, w.key, localParams(w.params, lang, templates))),
             ),
           ].join('; '),
           relaxed: relaxedOf(r),
@@ -525,7 +525,7 @@ export function createTools(deps: ToolDeps) {
           options: [],
           reason: open[0]!.warnings
             .filter((w) => w.type === 'line-missed')
-            .map((w) => translate(lang, w.key, w.params))
+            .map((w) => translate(lang, w.key, localParams(w.params, lang, templates)))
             .join('; '),
           notReached: notReached(job.tour, open[0]!),
           relaxed: relaxedOf(r),

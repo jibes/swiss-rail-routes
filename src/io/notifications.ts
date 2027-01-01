@@ -22,10 +22,11 @@ function text(n: Notice, lang: Lang) {
   if (n.kind === 'depart')
     return {
       title: t('nDepartTitle', p),
-      body: t('nDepartBody', {
-        from: p.from ?? '',
-        platform: p.platform ? ` · ${t('platform', { p: p.platform })}` : '',
-      }),
+      body:
+        t('nDepartBody', {
+          from: p.from ?? '',
+          platform: p.platform ? ` · ${t('platform', { p: p.platform })}` : '',
+        }) + (p.off ? ` · ${t('nowAlight', { stop: p.off })}` : ''),
     };
   if (n.kind === 'exit') return { title: t('nExitTitle', p), body: t('nExitBody', p) };
   const side = p.side === 'R' ? t('nSideRight') : p.side === 'L' ? t('nSideLeft') : '';

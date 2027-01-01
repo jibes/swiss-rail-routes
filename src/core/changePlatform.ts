@@ -2,6 +2,7 @@
 // station's names, the arrival's and the departure's) and where the same train runs on under
 // another number. Pure.
 import { runsOn } from './planner/connection';
+import { badge } from './say';
 import type { LineRow, RideRow } from './rows';
 
 /**
@@ -42,7 +43,7 @@ export function continuesAs(
   const after = rows[i + 1];
   if (r?.type !== 'station' || before?.type !== 'ride' || after?.type !== 'ride') return undefined;
   if (!runsOn(before.section, after.section)) return undefined;
-  const name = (x: RideRow) => x.section.line ?? x.section.number;
+  const name = (x: RideRow) => badge(x.section);
   const next = name(after);
   if (!next || next === name(before)) return undefined;
   // Renumbered and standing a while (by destination and line, not the same minute): probably.

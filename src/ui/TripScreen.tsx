@@ -16,12 +16,20 @@ import { autoName } from '../core/naming';
 import { plannedRows, routeRows, type LineRow } from '../core/rows';
 import { stopKey } from '../core/stops';
 import { compactTrip, dayOf, isPlanned, newTrip, isLive } from '../core/trip';
-import { acceptDate, acceptTime, earliestDay, timeOnDate } from '../core/when';
+import {
+  acceptDate,
+  acceptTime,
+  addDays,
+  anchorTime,
+  atTime,
+  earliestDay,
+  movedBy,
+  timeOnDate,
+} from '../core/when';
 import { usePrefs, useT } from '../store';
 import { lineName } from './TemplatePicker';
 import { useTrips } from '../trips';
 import { AddSheet, entriesFor, type Picked } from './AddSheet';
-import { reloadTrip } from '../io/refresh';
 import { PullReload, saidOf, useReload } from './PullReload';
 import { longDate, nextFive, shiftHm, shortDate, zurichHm } from './format';
 import { Icon } from './icons';
@@ -47,14 +55,7 @@ import { staysOnDay } from '../core/stay';
 import { onwardFrom } from '../core/nights';
 import { restDraft, useRestDrafts } from './restDraft';
 import { useRest } from './useRest';
-
-/** Into that element (the map's column), else where it stands. */
-
-const addDays = (date: string, n: number) => {
-  const d = new Date(`${date}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-};
+import { reloadInto, useRecheck } from './useRecheck';
 
 /** The entries a pick adds. */
 
@@ -154,22 +155,9 @@ export function TripScreen({ id }: { id: string }) {
     reload,
   } = useReload(async () => {
     if (!trip || !isPlanned(trip)) return null;
-    const before = trip.chain;
-    const r = await reloadTrip(trip);
-    // Changed meanwhile (edited, replanned): that is the newer trip.
-    if (r.found || r.gone)
-      update(trip.id, (x) =>
-        x.chain === before
-          ? compactTrip({
-              ...x,
-              chain: r.chain,
-              savedAt: new Date().toISOString(),
-              compact: undefined,
-            })
-          : x,
-      );
-    return saidOf(r, trip.route.date < dayOf(Date.now()));
+    return saidOf(await reloadInto(trip), trip.route.date < dayOf(Date.now()));
   });
+  const moved = useRecheck(trip);
   const [renaming, setRenaming] = useState(false);
   // Escape and Android's Back close what is open on top first.
   const closeSheet = useCallback(() => setSheet(null), []);
@@ -229,7 +217,9 @@ export function TripScreen({ id }: { id: string }) {
   // the line and jumps the page (the new station sits where it belongs, without times).
   const shown = chain ?? (planning ? planner.previous?.recommended : undefined);
   const rows = shown ? plannedRows(route, shown.connections) : routeRows(route);
-  const anchor = 'departAt' in route.anchor ? route.anchor.departAt : route.anchor.arriveBy;
+  const anchor = anchorTime(route);
+  // Older trips and links may ask to arrive by a time: said so, and kept so (0.69.0).
+  const arriveBy = 'arriveBy' in route.anchor;
   const today = dayOf(now);
 
   // A new trip's start: where the last one ends, the day after (0.64.0).
@@ -259,15 +249,17 @@ export function TripScreen({ id }: { id: string }) {
     if (p.kind === 'onward') toDay(p.date);
     if (p.kind === 'trip' && !route.waypoints.length && !trip.name)
       update(id, (x) => ({ ...x, name: p.tour.name }));
+    const added = entriesFor(p, route.date);
     change((r, k) => insertEntries(r, k(at), entriesFor(p, r.date)));
-    setSheet(null);
+    // A new trip's start: on to where it goes (0.69.0: the search closed on a trip of one station).
+    setSheet(!entries.length && added.length === 1 ? { after: 0 } : null);
     setOpen(null);
   };
 
   /** The time to leave from: the trip's, or under way the rest's, from where you are. */
   const leaveAt = (hm: string) => {
     log('when.time', { trip: id, time: hm, rest: !!rest });
-    if (!rest) return edit((r) => ({ ...r, anchor: { departAt: hm } }));
+    if (!rest) return edit((r) => atTime(r, hm));
     change((r) => {
       // Not before you can be there; in the evening an early hour is the next day's.
       const least = zurichHm(rest.floor);
@@ -336,7 +328,7 @@ export function TripScreen({ id }: { id: string }) {
       {/* The first connection after this time is the trip; a time gone is one already under way. */}
       <WhenField
         type="time"
-        label={t('departFrom')}
+        label={t(arriveBy ? 'arriveByTime' : 'departFrom')}
         value={anchor}
         accept={acceptTime}
         commit={leaveAt}
@@ -344,7 +336,7 @@ export function TripScreen({ id }: { id: string }) {
         {(hm) => (
           <>
             <Icon name="clock" size={18} />
-            {t('fromTime')} {hm}
+            {t(arriveBy ? 'byTime' : 'fromTime')} {hm}
           </>
         )}
       </WhenField>
@@ -362,7 +354,11 @@ export function TripScreen({ id }: { id: string }) {
         planning={rest.planning}
         failed={!!rest.error}
         from={rest.from}
-        move={(min) => leaveAt(shiftHm(rest.from, min))}
+        move={(min) =>
+          min < 0
+            ? leaveAt(shiftHm(rest.from, min))
+            : change((r) => movedBy({ ...r, anchor: { departAt: rest.from } }, min))
+        }
         choose={(c, legs) => {
           setChanging('rest');
           rest.choose(c, legs);
@@ -384,7 +380,7 @@ export function TripScreen({ id }: { id: string }) {
           from={anchor}
           move={(min) => {
             log('options.move', { trip: id, min });
-            edit((r) => ({ ...r, anchor: { departAt: shiftHm(anchor, min) } }));
+            edit((r) => movedBy(r, min));
           }}
           choose={(c, legs) =>
             // The trip takes it, and its time becomes the trip's: planning again (after
@@ -501,7 +497,8 @@ export function TripScreen({ id }: { id: string }) {
                 {t(trip.quiet ? 'notificationsOn' : 'notificationsOff')}
               </button>
             }
-            {isPlanned(trip) && (
+            {/* No prices for a trip over (0.69.0). */}
+            {isPlanned(trip) && Date.parse(trip.chain.arr) > now && (
               <button
                 type="button"
                 onClick={() => {
@@ -604,6 +601,11 @@ export function TripScreen({ id }: { id: string }) {
       {following && <TripLive live={live} change={() => setChanging('rest')} />}
       {liveTrip && <UndoChange trip={liveTrip} />}
       {liveTrip && <RestApply trip={liveTrip} />}
+      {moved && (
+        <p role="status" className="notice">
+          {t('timetableMoved', { what: moved })}
+        </p>
+      )}
       {
         <>
           {/* Followed, the next step is the headline: the line has the times. */}
@@ -670,16 +672,7 @@ export function TripScreen({ id }: { id: string }) {
                       dropLine: (k) => change((r, at) => dropLine(r, at(k))),
                       addAfter: (k) => setSheet({ after: k }),
                       add: () => setSheet({ after: entries.length - 1 }),
-                      later: () =>
-                        change((r) => ({
-                          ...r,
-                          anchor: {
-                            departAt: shiftHm(
-                              'departAt' in r.anchor ? r.anchor.departAt : r.anchor.arriveBy,
-                              60,
-                            ),
-                          },
-                        })),
+                      later: () => change((r) => movedBy(r, 60)),
                     }),
                   }
             }
@@ -689,10 +682,13 @@ export function TripScreen({ id }: { id: string }) {
 
       {sheet && (
         <AddSheet
+          key={sheet.after < 0 ? 'start' : 'after'}
           title={
             sheet.after < 0
               ? t('whereStart')
-              : t('addAfterStop', { stop: entries[sheet.after]?.w.name ?? '' })
+              : entries.length === 1
+                ? t('whereTo')
+                : t('addAfterStop', { stop: entries[sheet.after]?.w.name ?? '' })
           }
           after={entries[sheet.after]?.w}
           next={entries[sheet.after + 1]?.w}

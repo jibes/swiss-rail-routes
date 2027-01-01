@@ -1,6 +1,8 @@
 // Notifications for a saved trip, from its timetable (SPEC §3a; owner's choice 2026-11-01):
 // 10 min before each departure, 5 min before each exit, 10 min before passing a highlight
 // (with the sunset time when it is near). Pure: the app translates and schedules them.
+import { towards } from './rows';
+import { badge } from './say';
 import { linesOf } from './line';
 import { highlightName, type RouteTemplate } from './data';
 import type { LatLon } from './model';
@@ -84,6 +86,12 @@ const hhmm = (t: number) =>
     minute: '2-digit',
   }).format(t);
 
+/** A time as the line says it: the timetable's, and how late ("09:04 +7", 0.69.0). */
+const late = (at: number, plan = at) => {
+  const min = Math.round((at - plan) / 60_000);
+  return min > 0 ? `${hhmm(plan)} +${min}` : hhmm(at);
+};
+
 export function noticesFor(
   trip: Trip,
   now: number,
@@ -108,13 +116,15 @@ export function noticesFor(
   rides.forEach((r, i) => {
     const board = r.stops[0]!;
     const exit = r.stops.at(-1)!;
-    const line = r.s.line ?? [r.s.category, r.s.number].filter(Boolean).join(' ');
+    const line = badge(r.s);
     const gone = r.cancelled || board.cancelled;
     if (board.dep && !gone && !through(rides[i - 1], r))
       push('depart', board.dep - BEFORE_DEPARTURE_MIN * 60_000, {
         line,
-        to: r.s.to.name,
-        time: hhmm(board.dep),
+        // Where the train goes, as on its front; where you get off beside it when elsewhere.
+        to: towards(r.s) ?? r.s.to.name,
+        off: towards(r.s) ? r.s.to.name : '',
+        time: late(board.dep, board.depPlan),
         platform: board.platform ?? '',
         from: board.name,
       });
@@ -122,7 +132,10 @@ export function noticesFor(
     const short =
       !through(rides[i - 1], r) && (exit.arr ?? 0) - BEFORE_EXIT_MIN * 60_000 <= (board.dep ?? 0);
     if (exit.arr && !gone && !short && !through(r, rides[i + 1]))
-      push('exit', exit.arr - BEFORE_EXIT_MIN * 60_000, { stop: exit.name, time: hhmm(exit.arr) });
+      push('exit', exit.arr - BEFORE_EXIT_MIN * 60_000, {
+        stop: exit.name,
+        time: late(exit.arr, exit.arrPlan),
+      });
   });
 
   const ids = linesOf(trip.route.waypoints);

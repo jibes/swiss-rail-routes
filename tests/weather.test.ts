@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LineRow } from '../src/core/rows';
 import {
+  MAX_POINTS,
   parseWeather,
   placeWith,
   rowWeather,
@@ -145,5 +146,47 @@ describe('stops the stop index does not list (0.42.0)', () => {
     expect(weatherPoints(rows, none)).toEqual([]);
     expect(weatherPoints(rows, placeWith(none, rows))).toEqual([{ lat: 45.9, lon: 6.7 }]);
     expect(placeWith(none, rows)('8774580')).toEqual({ lat: 45.91, lon: 6.71 });
+  });
+});
+
+describe('a day with more places than one question takes (0.69.0)', () => {
+  const at = (i: number) => ({ lat: 40 + i * 0.2, lon: 8 });
+  const ref = (i: number) => `ch:1:sloid:${i}`;
+  const place = (r: string) => at(Number(r.split(':')[3]));
+  const call = (i: number) => ({
+    stopRef: ref(i),
+    name: `${i}`,
+    dep: '2026-11-07T11:00:00Z',
+    arr: '2026-11-07T11:00:00Z',
+  });
+  const rows = [
+    { type: 'station', name: '0', key: ref(0), role: 'start', dep: '2026-11-07T11:00:00Z' },
+    {
+      type: 'ride',
+      leg: 0,
+      sectionIndex: 0,
+      section: {
+        mode: 'rail',
+        from: call(0),
+        to: call(99),
+        intermediate: Array.from({ length: 98 }, (_, i) => call(i + 1)),
+      },
+    },
+    { type: 'station', name: '99', key: ref(99), role: 'end', arr: '2026-11-07T11:00:00Z' },
+  ] as unknown as LineRow[];
+
+  it('asks the stations and some of the stops all along, and every stop has a sky near it', () => {
+    const pts = weatherPoints(rows, place);
+    expect(pts).toHaveLength(MAX_POINTS);
+    expect(pts[0]).toEqual({ lat: 40, lon: 8 });
+    expect(pts.at(-1)).toEqual({ lat: 59.8, lon: 8 });
+    // 0.2° apart: at most three stops (70 km) between two asked about.
+    for (let i = 1; i < pts.length; i++) expect(pts[i]!.lat - pts[i - 1]!.lat).toBeLessThan(0.65);
+    const f = parseWeather(
+      pts.map(() => cell(flat(50), flat(0))),
+      pts,
+    );
+    const mids = rowWeather(rows, f, place)[1]!.mids!;
+    expect(mids.filter((x) => !x)).toEqual([]);
   });
 });

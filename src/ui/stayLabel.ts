@@ -34,11 +34,9 @@ export function stayLabel(
       when: date === day ? time : `${shortDate(date, until.lang)} ${time}`,
     });
   }
-  const label = t('stayFor', { min: r.stay });
   // The time really there when the next train leaves well after the stay asked for, said alone
   // (review, 0.66.0: "60 min stay · 1h45 here" was two lengths for one stay; the panel has the
   // 60 min).
-  return there !== undefined && there >= r.stay + WAIT_SAID_MIN
-    ? t('stayThere', { d: duration(there) })
-    : label;
+  const long = there !== undefined && there >= r.stay + WAIT_SAID_MIN;
+  return t('stayThere', { d: duration(long ? there : r.stay) });
 }

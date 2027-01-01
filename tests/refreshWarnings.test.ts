@@ -3,13 +3,29 @@
 // notes were dropped for good).
 import { describe, expect, it } from 'vitest';
 import type { TripQuery } from '../src/core/ojp/request';
-import { refreshChain } from '../src/core/refresh';
+import { movedTrains, refreshChain } from '../src/core/refresh';
 import { newTrip } from '../src/core/trip';
 import type { Warning } from '../src/core/warnings';
 import { addWaypoint, newTour } from './helpers/edit';
 import { DATE, conn, deps, ref, ride } from './helpers/timetable';
 
 describe('a trip reloaded', () => {
+  it('says which trains moved (0.69.0)', () => {
+    const at = (dep: string, arr: string) => [
+      conn(
+        ride('IC 8', [
+          ['Zürich HB', dep],
+          ['Bern', arr],
+        ]),
+      ),
+    ];
+    expect(movedTrains(at('08:02', '08:58'), at('08:02', '08:58'))).toEqual([]);
+    expect(movedTrains(at('08:02', '08:58'), at('08:05', '09:01'))).toMatchObject([
+      { at: 'Zürich HB' },
+    ]);
+    expect(movedTrains(at('08:02', '08:58'), at('08:02', '09:01'))).toMatchObject([{ at: 'Bern' }]);
+  });
+
   it('keeps the tight change between legs and the planner’s notes on the choice', async () => {
     let route = newTour('t', DATE, { stopRef: ref('Zürich HB'), name: 'Zürich HB' });
     route = addWaypoint(route, { stopRef: ref('Luzern'), name: 'Luzern' });

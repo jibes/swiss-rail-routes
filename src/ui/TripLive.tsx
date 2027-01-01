@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
-import { held, type LiveState, type Risk } from '../core/live';
+import { held, onTime, type LiveState, type Risk } from '../core/live';
 import type { Section } from '../core/model';
+import { towards } from '../core/rows';
 import type { PlannedTrip } from '../core/trip';
 import { undo } from '../core/trip';
 import { useT } from '../store';
 import { useTrips } from '../trips';
-import { badge } from './format';
+import { badge, duration } from './format';
 import { hhmm } from './format';
 import type { useLive } from './useLive';
 
@@ -57,7 +58,7 @@ function NextStep({
         {label}
       </p>
       <p className="next-time">
-        <span className="num">{hhmm(next.at)}</span>
+        <span className="num">{hhmm(onTime(next))}</span>
         {next.delayMin > 0 && (
           <span className="late">
             {' '}
@@ -70,7 +71,9 @@ function NextStep({
             {t('changeTrip')}
           </button>
         ) : (
-          <span className="next-in">{inMin === 0 ? t('nowNow') : t('inMin', { n: inMin })}</span>
+          <span className="next-in">
+            {inMin === 0 ? t('nowNow') : t('inMin', { d: duration(inMin) })}
+          </span>
         )}
       </p>
       {/* Getting off: the label names the station already; only its platform is new. */}
@@ -80,8 +83,10 @@ function NextStep({
           <span>
             {next.kind === 'board'
               ? [
-                  t('toward', { to: ride.s.to.name }),
+                  t('toward', { to: towards(ride.s) ?? ride.s.to.name }),
                   next.stop.platform && t('platform', { p: next.stop.platform }),
+                  // The train goes further than you: where you get off (0.69.0).
+                  towards(ride.s) && t('nowAlight', { stop: ride.s.to.name }),
                 ]
                   .filter(Boolean)
                   .join(' · ')

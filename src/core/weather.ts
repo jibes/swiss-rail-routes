@@ -18,6 +18,10 @@ export interface WeatherQuery {
 /** 0.05° (about 4–5 km): one question for nearby stops, still the valley they lie in. */
 export const GRID = 0.05;
 export const MAX_POINTS = 40;
+/** A stop not asked about has the sky of one asked this near. */
+const NEAR_KM = 25;
+const km = (a: LatLon, b: LatLon) =>
+  Math.hypot((a.lat - b.lat) * 111, (a.lon - b.lon) * 111 * Math.cos((a.lat * Math.PI) / 180));
 /** Forecasts are worth showing this many days ahead; further out, nothing. */
 export const AHEAD_DAYS = 7;
 /** Rain or snow is said from this chance; below it, nothing (a dry day looks clean). */
@@ -106,10 +110,21 @@ export function parseWeather(answer: unknown, points: LatLon[]): Forecast {
       temp: nums(h.temperature_2m),
     });
   });
+  // A stop left out of a long trip's question (`weatherPoints`): the nearest one asked about.
+  const near = (p: LatLon) => {
+    if (points.length < MAX_POINTS) return undefined;
+    let best: { d: number; key: string } | undefined;
+    for (const x of points) {
+      const d = km(p, x);
+      const key = keyOf(gridPoint(x));
+      if (d <= NEAR_KM && (!best || d < best.d) && cells.has(key)) best = { d, key };
+    }
+    return best && cells.get(best.key);
+  };
   return {
     source,
     at: (p, t) => {
-      const c = cells.get(keyOf(gridPoint(p)));
+      const c = cells.get(keyOf(gridPoint(p))) ?? near(p);
       if (!c) return undefined;
       // The hour it falls in.
       const i = c.t.findIndex((x, j) => x <= t && (c.t[j + 1] ?? x + 3_600_000) > t);
@@ -156,7 +171,11 @@ export const placeWith = (index: Place, rows: LineRow[]): Place => {
   return (ref) => index(ref) ?? known.get(ref);
 };
 
-/** The places a trip asks about: its stations and the stops its trains call at, rounded, once. */
+/**
+ * The places a trip asks about: its stations and the stops its trains call at, rounded, once. Too
+ * many (a day across Europe): the stations all, the stops between thinned evenly (0.69.0: the
+ * first 40 only, and no weather on the rest of the way).
+ */
 export function weatherPoints(rows: LineRow[], place: Place): LatLon[] {
   const seen = new Map<string, LatLon>();
   const add = (ref: string) => {
@@ -169,7 +188,34 @@ export function weatherPoints(rows: LineRow[], place: Place): LatLon[] {
     if (r.type === 'station') add(r.key);
     else for (const c of [r.section.from, ...r.section.intermediate, r.section.to]) add(c.stopRef);
   }
-  return [...seen.values()].slice(0, MAX_POINTS);
+  const all = [...seen];
+  if (all.length <= MAX_POINTS) return all.map(([, p]) => p);
+  const own = new Set(
+    rows.flatMap((r) => {
+      const p = r.type === 'station' ? (place(stopKey(r.key)) ?? place(r.key)) : undefined;
+      return p ? [keyOf(gridPoint(p))] : [];
+    }),
+  );
+  const thin = <T>(xs: T[], n: number) =>
+    xs.length <= n
+      ? xs
+      : xs.filter(
+          (_, i) => Math.floor((i * n) / xs.length) !== Math.floor(((i - 1) * n) / xs.length),
+        );
+  const stations = thin(
+    all.filter(([k]) => own.has(k)),
+    MAX_POINTS,
+  );
+  const keep = new Set(
+    [
+      ...stations,
+      ...thin(
+        all.filter(([k]) => !own.has(k)),
+        MAX_POINTS - stations.length,
+      ),
+    ].map(([k]) => k),
+  );
+  return all.filter(([k]) => keep.has(k)).map(([, p]) => p);
 }
 
 const ms = (s?: string) => (s ? Date.parse(s) : NaN);

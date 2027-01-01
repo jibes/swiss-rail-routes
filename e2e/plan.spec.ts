@@ -30,7 +30,8 @@ test('a new trip plans itself: T5 with the GA warning, options, and stays on the
   await expect(search).toBeFocused();
   await search.fill('Interlaken Ost');
   await page.getByRole('button', { name: 'Interlaken Ost', exact: true }).click();
-  await page.getByRole('button', { name: 'Add a station' }).click();
+  // And on to where it goes (0.69.0).
+  await expect(page.getByRole('heading', { name: 'Where to?' })).toBeVisible();
   await pick(page, 'Kleine Scheidegg');
 
   // Today, from the next five minutes, by default (Mon 2 Nov, 09:00 in Zurich).

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { decodeTripLink } from '../core/export/tripLink';
 import { decodeTrip } from '../core/export/tripShare';
 import { askNotifications } from '../io/notifications';
@@ -15,7 +15,10 @@ import { longDate } from './format';
 import { autoName } from '../core/naming';
 import { go } from './useHash';
 import { Icon } from './icons';
+import { useLayer } from './layers';
 import { RailLoader } from './RailLoader';
+
+const MapView = lazy(() => import('./MapView'));
 
 /**
  * `#/s/<data>` (its trains; the rest comes fresh) or `#/j/<data>` (older: all of it): a trip
@@ -27,6 +30,10 @@ export function SharedTrip({ hash }: { hash: string }) {
   const add = useTrips((s) => s.add);
   const [trip, setTrip] = useState<PlannedTrip | null | undefined>(undefined);
   const [bare, setBare] = useState(false);
+  // Its map, over the trip: the address is the link's own (0.69.0).
+  const [map, setMap] = useState(false);
+  const closeMap = useCallback(() => setMap(false), []);
+  useLayer(map, closeMap);
   const shown = useRef<PlannedTrip | null>(null);
   const saved = useRef<string | null>(null);
   const update = useTrips((s) => s.update);
@@ -94,12 +101,27 @@ export function SharedTrip({ hash }: { hash: string }) {
         </button>
       </main>
     );
+  if (map)
+    return (
+      <Suspense fallback={null}>
+        <MapView id={trip.id} shared={trip} back={closeMap} />
+      </Suspense>
+    );
   return (
     <main className="page trip-screen">
       <PullReload busy={busy} said={said} reload={reload} />
       <header className="bar">
         <button type="button" className="icon" aria-label={t('back')} onClick={() => go('/')}>
           <Icon name="back" />
+        </button>
+        <span className="sp" />
+        <button
+          type="button"
+          className="icon open-map"
+          aria-label={t('map')}
+          onClick={() => setMap(true)}
+        >
+          <Icon name="map" />
         </button>
       </header>
       <header className="hero">

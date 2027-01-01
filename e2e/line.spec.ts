@@ -41,7 +41,7 @@ test('one line: stations, a scenic line as rings, the panel, a round trip, kept 
   const minutes = page.getByRole('spinbutton', { name: /^Minutes at/ });
   await minutes.fill('60');
   await minutes.press('Enter');
-  await expect(entries.nth(1)).toContainText('Stay 60 min');
+  await expect(entries.nth(1)).toContainText('Stay 1h00');
   await entries.nth(2).getByRole('button').first().click();
   await expect(page.getByText('Via Brünig')).toBeVisible();
   // The panel's cross closes it (the name's own Clear shows only while another is typed).
@@ -70,7 +70,7 @@ test('one line: stations, a scenic line as rings, the panel, a round trip, kept 
   await entries.nth(1).getByRole('button').first().click();
   await expect(page.getByRole('combobox', { name: 'Station' })).toHaveCount(0);
   await expect(page.locator('.panel .panel-name')).toHaveText('Luzern');
-  await expect(entries.nth(1)).toContainText('Stay 60 min');
+  await expect(entries.nth(1)).toContainText('Stay 1h00');
 
   await page.reload();
   await expect(entries).toHaveText([/^Zürich HB/, /^Luzern/, /^Zürich HB/]);
@@ -143,6 +143,11 @@ test('a trip over stays a trip: in past trips, editable, its stations offered ag
   await expect(page.getByRole('link', { name: /Chur → Arosa/ })).toBeHidden();
   await page.getByText('Past trips (1)').click();
   await page.getByRole('link', { name: /Chur → Arosa/ }).click();
+  // No prices for a trip over (0.69.0).
+  await page.getByRole('button', { name: 'More' }).click();
+  await expect(page.getByRole('button', { name: 'Duplicate' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Prices on SBB' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   // Edited as any other: its date and its stations.
   await expect(page.getByLabel('Date')).toHaveValue('2026-11-02');
   await page.locator('.trip-line .station.entry').first().getByRole('button').first().click();
@@ -447,7 +452,8 @@ test('your trips say where they went; stations you entered come first', async ({
   await expect(sheet.locator('.result.trip .r-name')).toHaveText(['Chur ↺ Thusis']);
   // Picked once, first next time: typed and chosen, then offered at the top.
   await pick(page, 'Landquart');
-  await page.getByRole('button', { name: 'Add a station' }).click();
+  // The search goes on: where to (0.69.0).
+  await expect(sheet.getByRole('heading', { name: 'Where to?' })).toBeVisible();
   await expect(sheet.locator('.result.recent').first()).toHaveText(/^Chur/);
   await expect(sheet.locator('.result.recent')).not.toContainText(['Landquart']);
   await page.getByRole('button', { name: 'Close', exact: true }).click();
@@ -550,4 +556,19 @@ test('a station removed: focus on the line, not lost', async ({ page }) => {
     .click();
   await expect(line.locator('.station.entry')).toHaveCount(2);
   await expect(line).toBeFocused();
+});
+
+test('a new trip: the start, then where to, in one go (0.69.0)', async ({ page }) => {
+  allowUnrecorded(page);
+  await page.clock.install({ time: BEFORE });
+  await page.goto('./');
+  await page.getByRole('button', { name: 'New trip' }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('heading', { level: 2 }).first()).toHaveText('Where do you start?');
+  await pick(page, 'Chur');
+  await expect(sheet.getByRole('heading', { level: 2 }).first()).toHaveText('Where to?');
+  await expect(page.getByPlaceholder('Station, scenic line or past trip')).toBeFocused();
+  await pick(page, 'Arosa');
+  await expect(sheet).toHaveCount(0);
+  await expect(page.locator('.trip-line .station.entry')).toHaveText([/^Chur/, /^Arosa/]);
 });
