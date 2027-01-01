@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { decodeTripLink } from '../core/export/tripLink';
 import { decodeTrip } from '../core/export/tripShare';
+import { askNotifications } from '../io/notifications';
 import { linkWarnings, reloadTrip, stopNames } from '../io/refresh';
 import { PullReload, saidOf, useReload } from './PullReload';
 import { compactTrip, dayOf, isPlanned, type PlannedTrip } from '../core/trip';
@@ -145,6 +146,8 @@ export function SharedTrip({ hash }: { hash: string }) {
                 add(trip);
                 useTrips.getState().splitNights(trip.id);
                 saved.current = trip.id;
+                // What notifications are for: asked now as for a trip planned here (0.68.1).
+                void askNotifications();
                 location.replace(`#/trip/${trip.id}`);
               }}
             >

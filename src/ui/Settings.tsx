@@ -100,7 +100,7 @@ function SyncOn({
               }
             }}
           >
-            {copied ? t('copied') : t('copyKey')}
+            {copied ? t('keyCopied') : t('copyKey')}
           </button>
           <p className="muted">{t('keySecret')}</p>
         </div>

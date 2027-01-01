@@ -2,12 +2,14 @@
 // there is no share sheet), its trains in the calendar (.ics), a printout, and each leg on
 // sbb.ch with its tickets and prices there (0.27.0). The More menu keeps the trip's own actions.
 import { useId, useRef, useState } from 'react';
+import { toIcs } from '../core/export/ics';
 import { legLinks } from '../core/export/sbb';
 import type { PlannedTrip } from '../core/trip';
 import { log } from '../io/log';
 import { shareHash } from '../io/refresh';
+import { shareFile } from '../io/shareFile';
+import { isNative } from '../native';
 import { usePrefs, useT } from '../store';
-import { downloadIcs } from './ExportSheet';
 import { hhmm } from './format';
 import { Icon } from './icons';
 import { useLayer } from './layers';
@@ -72,25 +74,33 @@ export function ShareSheet({
                 className="pill"
                 onClick={() => {
                   log('export.ics', { trip: trip.id });
-                  downloadIcs(trip.route, name, trip.chain, trip.id);
+                  // One event per train, made on the device.
+                  const file = `${name.replace(/[^\p{L}\p{N}]+/gu, '-')}-${trip.route.date}.ics`;
+                  const ics = toIcs(name, trip.chain.connections, trip.id, new Date());
+                  void shareFile(file, 'text/calendar', ics).catch((e: unknown) =>
+                    log('export.fail', { e }),
+                  );
                 }}
               >
                 <Icon name="calendar" size={18} />
                 {t('calendar')}
               </button>
-              <button
-                type="button"
-                className="pill"
-                onClick={() => {
-                  log('trip.print', { trip: trip.id });
-                  onClose();
-                  // After the sheet has gone, so it is not on the page.
-                  requestAnimationFrame(() => window.print());
-                }}
-              >
-                <Icon name="print" size={18} />
-                {t('print')}
-              </button>
+              {/* Android's WebView cannot print (0.68.1): the link, opened in a browser, can. */}
+              {!isNative && (
+                <button
+                  type="button"
+                  className="pill"
+                  onClick={() => {
+                    log('trip.print', { trip: trip.id });
+                    onClose();
+                    // After the sheet has gone, so it is not on the page.
+                    requestAnimationFrame(() => window.print());
+                  }}
+                >
+                  <Icon name="print" size={18} />
+                  {t('print')}
+                </button>
+              )}
             </div>
             {/* Said and shown: the icon's change alone is easy to miss. */}
             <p className="sr-only" role="status">

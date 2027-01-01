@@ -86,6 +86,8 @@ export const en = {
   continuesAs: 'The train continues as {line}',
   stopsBetween: '{n} stops',
   copied: 'Link copied',
+  keyCopied: 'Key copied',
+  openShared: 'Open shared trip',
   calendar: 'Calendar (.ics)',
   print: 'Print',
   sharedTour: 'Someone shared this route with you.',

@@ -27,4 +27,14 @@ test('at 360 px every ride keeps its kind, and nothing runs under the weather st
     );
   });
   expect(clear).toBe(true);
+  // Nor does a long note (0.68.1: it pushed its chevron off the screen, in every language).
+  const notes = await page.evaluate(() => {
+    const stripe = document.querySelector('.wx-cell')?.getBoundingClientRect().left ?? Infinity;
+    return [...document.querySelectorAll('.trip-line button.warn')].map((b) => ({
+      over: b.getBoundingClientRect().right > Math.min(stripe, innerWidth),
+      text: b.textContent,
+    }));
+  });
+  expect(notes.length).toBeGreaterThan(0);
+  expect(notes.filter((n) => n.over)).toEqual([]);
 });

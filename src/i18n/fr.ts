@@ -90,6 +90,8 @@ export const fr = {
   continuesAs: 'Le train continue en tant que {line}',
   stopsBetween: '{n} arrêts',
   copied: 'Lien copié',
+  keyCopied: 'Clé copiée',
+  openShared: 'Ouvrir le voyage partagé',
   calendar: 'Calendrier (.ics)',
   print: 'Imprimer',
   sharedTour: 'Quelqu’un a partagé cet itinéraire avec toi.',

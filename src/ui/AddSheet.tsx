@@ -17,7 +17,9 @@ import { autoName } from '../core/naming';
 import { recentStations } from '../core/recentStops';
 import { useRecentStops } from './recentStops';
 import { useTrips } from '../trips';
-import { useStopIndex } from './useStopIndex';
+import { sharedHash } from './share';
+import { go } from './useHash';
+import { useStopIndex, useStops } from './useStopIndex';
 import { useNow } from './useNow';
 import { dayOf } from '../core/trip';
 import { useLayer } from './layers';
@@ -64,6 +66,7 @@ export function AddSheet({
   const lang = usePrefs((s) => s.lang);
   const id = useId();
   const index = useStopIndex();
+  const indexFailed = useStops((s) => s.failed);
   const now = useNow();
   // Your past trips (0.52.0: the trips over, not a list of their own).
   const mine = pastRoutes(
@@ -78,7 +81,8 @@ export function AddSheet({
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     const text = q.trim();
-    if (fold(text).length < 3) return;
+    // An address is no station, and is not for the server (0.68.1).
+    if (fold(text).length < 3 || /:\/\/|#\//.test(text)) return;
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
       setAbroad({ q: text, found: 'asking' });
@@ -100,6 +104,12 @@ export function AddSheet({
   }, [q, retry]);
   const askAbroad = () => setRetry((n) => n + 1);
   const abroadNow = abroad?.q === q.trim() ? abroad.found : undefined;
+  // A shared link pasted (0.68.1): the Android app cannot take links over from the browser.
+  const link = sharedHash(q);
+  const openLink = () => {
+    onClose();
+    go(link!);
+  };
   const input = useRef<HTMLInputElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   // Focus in, kept inside while Tab moves, and back when it closes.
@@ -169,6 +179,28 @@ export function AddSheet({
   // Nothing typed: the stations first, lines and your trips folded under them.
   const folded = !f;
 
+  /**
+   * What Enter takes: the first result shown, whatever it is (0.68.1: lines and Swiss stations
+   * only), but a station abroad named just so before a Swiss one that only resembles it.
+   */
+  const firstShown = (): Picked | undefined => {
+    const found = Array.isArray(abroadNow) ? abroadNow : [];
+    const named = found.find((x) => fold(x.name) === f);
+    const abroad0 = named ?? found[0];
+    const tp = lines[0];
+    const line: Picked | undefined = tp && {
+      kind: 'line',
+      template: tp,
+      reversed: directionFrom(tp, from, stop, nextAt),
+    };
+    if (linesFirst) return line;
+    const s = stations[0] ?? places[0]?.stops[0];
+    if (s && !(named && fold(s.name) !== f))
+      return { kind: 'station', stop: { stopRef: s.ref, name: s.name } };
+    if (abroad0) return { kind: 'station', stop: abroadStop(abroad0) };
+    return trips[0] ? { kind: 'trip', tour: trips[0] } : line;
+  };
+
   const lineRows = lines.map((tp) => {
     const reversed = directionFrom(tp, from, stop, nextAt);
     const [a, b] = reversed ? [tp.chain.at(-1)!, tp.chain[0]!] : [tp.chain[0]!, tp.chain.at(-1)!];
@@ -237,18 +269,30 @@ export function AddSheet({
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
             if (e.key !== 'Enter') return;
-            const tp = linesFirst ? lines[0] : undefined;
-            if (tp)
-              return pick({
-                kind: 'line',
-                template: tp,
-                reversed: directionFrom(tp, from, stop, nextAt),
-              });
-            const s = stations[0] ?? places[0]?.stops[0];
-            if (s) pick({ kind: 'station', stop: { stopRef: s.ref, name: s.name } });
+            if (link) return openLink();
+            const p = f ? firstShown() : undefined;
+            if (p) pick(p);
           }}
         />
         <div className="results">
+          {link && (
+            <button type="button" className="result" onClick={openLink}>
+              <span className="r-icon r-dot" aria-hidden="true" />
+              <span className="r-name">{t('openShared')}</span>
+            </button>
+          )}
+          {indexFailed && (
+            <p className="muted" role="alert">
+              {t('stopsFailed')}{' '}
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => useStops.getState().load()}
+              >
+                {t('retry')}
+              </button>
+            </p>
+          )}
           {onward && !f && (
             <button
               type="button"
@@ -336,7 +380,7 @@ export function AddSheet({
                   onClick={() =>
                     pick({
                       kind: 'station',
-                      stop: { stopRef: euRef(s.lat, s.lon, s.id), name: s.name },
+                      stop: abroadStop(s),
                     })
                   }
                 >
@@ -385,21 +429,26 @@ export function AddSheet({
             </details>
           )}
 
+          {/* Said once every search is done and empty (0.68.1: it stood under a station found
+              abroad, and while that was still asked). */}
           {f.length >= 2 &&
+            !link &&
             !stations.length &&
             !places.length &&
             !trips.length &&
             !lines.length &&
-            (index ? (
-              <p className="muted">{t('noStops')}</p>
-            ) : (
-              <RailLoader label={t('stopsLoading')} />
-            ))}
+            (!index
+              ? !indexFailed && <RailLoader label={t('stopsLoading')} />
+              : (f.length < 3 || (Array.isArray(abroadNow) && !abroadNow.length)) && (
+                  <p className="muted">{t('noStops')}</p>
+                ))}
         </div>
       </div>
     </div>
   );
 }
+
+const abroadStop = (s: EuStop) => ({ stopRef: euRef(s.lat, s.lon, s.id), name: s.name });
 
 /** Not a station trains call at: say what it is (a bus stop, a pier). */
 function kindOf(s: Stop) {

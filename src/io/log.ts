@@ -14,6 +14,7 @@ import {
   type LogParts,
 } from '../core/log';
 import { isNative } from '../native';
+import { shareFile } from './shareFile';
 
 const STORE = 'srr.log.v1';
 /** On or off, read before anything renders (localStorage, like the language). */
@@ -136,32 +137,7 @@ const APP_FILE = 'viadukt-log.txt';
 export async function saveLog(): Promise<void> {
   log('log.export');
   const text = await readLog();
-  const name = fileName();
-  if (isNative) {
-    const [{ Filesystem, Directory, Encoding }, { Share }] = await Promise.all([
-      import('@capacitor/filesystem'),
-      import('@capacitor/share'),
-    ]);
-    const { uri } = await Filesystem.writeFile({
-      path: APP_FILE,
-      data: text,
-      directory: Directory.Cache,
-      encoding: Encoding.UTF8,
-    });
-    try {
-      await Share.share({ title: name, files: [uri] });
-    } catch (e) {
-      // Closing the share sheet is no failure.
-      if (!/cancel/i.test(e instanceof Error ? e.message : String(e))) throw e;
-    }
-    return;
-  }
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  await shareFile(isNative ? APP_FILE : fileName(), 'text/plain', text);
 }
 
 export async function copyLog(): Promise<void> {

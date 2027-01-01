@@ -117,6 +117,30 @@ describe('noticesFor', () => {
     for (const n of list) expect(n.id > 0 && n.id < 2 ** 31).toBe(true);
   });
 
+  it('a ride too short for an exit notice has none: it would come before boarding', () => {
+    const t = (arr: string) => {
+      const c = [
+        conn(
+          ride('R 1', [
+            ['Zürich HB', '08:04'],
+            ['Zug', arr],
+          ]),
+        ),
+      ];
+      return newTrip(
+        'trip-short',
+        newTour('r3', DATE, { stopRef: ref('Zürich HB'), name: 'Zürich HB' }),
+        [],
+        { connections: c, warnings: [], score: 0, dep: c[0]!.dep, arr: c[0]!.arr },
+        new Date(0),
+      );
+    };
+    const kinds = (arr: string) =>
+      noticesFor(t(arr), at('07:00'), templates, stop).map((n) => n.kind);
+    expect(kinds('08:08')).toEqual(['depart']);
+    expect(kinds('08:12')).toEqual(['depart', 'exit']);
+  });
+
   it('the same train on both sides of a stop: no exit there, no departure from it', () => {
     const through = [
       conn(

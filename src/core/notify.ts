@@ -118,7 +118,10 @@ export function noticesFor(
         platform: board.platform ?? '',
         from: board.name,
       });
-    if (exit.arr && !gone && !through(r, rides[i + 1]))
+    // A ride too short for it: told before you board, it would be one notice too many (0.68.1).
+    const short =
+      !through(rides[i - 1], r) && (exit.arr ?? 0) - BEFORE_EXIT_MIN * 60_000 <= (board.dep ?? 0);
+    if (exit.arr && !gone && !short && !through(r, rides[i + 1]))
       push('exit', exit.arr - BEFORE_EXIT_MIN * 60_000, { stop: exit.name, time: hhmm(exit.arr) });
   });
 

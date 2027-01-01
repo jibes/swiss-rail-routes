@@ -586,6 +586,8 @@
 /* A disruption: the operator's message on a tap */
 .trip-line .warn-wrap {
   display: grid;
+  /* No wider than the row: a long note ran under the weather stripe (0.68.1). */
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   width: 100%;
 }
