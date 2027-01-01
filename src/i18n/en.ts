@@ -130,6 +130,8 @@ export const en = {
   nowDepart: 'Departure',
   nowChange: 'Next train',
   nowMissed: 'Train missed',
+  /** Under way, changing: the trip goes on from where this train left you. */
+  notOnTrain: 'Not on this train?',
   nowNow: 'now',
   inMin: 'in {n} min',
   toward: 'to {to}',

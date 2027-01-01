@@ -136,6 +136,8 @@ export const it = {
   nowDepart: 'Partenza',
   nowChange: 'Prossimo treno',
   nowMissed: 'Treno perso',
+  /** Under way, changing: the trip goes on from where this train left you. */
+  notOnTrain: 'Non su questo treno?',
   nowNow: 'ora',
   inMin: 'tra {n} min',
   toward: 'per {to}',

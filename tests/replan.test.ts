@@ -3,7 +3,7 @@ import { newTour, setStop } from './helpers/edit';
 import { liveState } from '../src/core/live';
 import type { Leg, Waypoint } from '../src/core/model';
 import { zurichDateTime } from '../src/core/ojp/request';
-import { mergeReplan, remainingRoute, replanPoint } from '../src/core/replan';
+import { mergeReplan, remainingRoute, replanPoint, restChain, withRest } from '../src/core/replan';
 import { newTrip } from '../src/core/trip';
 import { DATE, conn, ref, ride } from './helpers/timetable';
 
@@ -104,6 +104,69 @@ describe('remainingRoute', () => {
       'Brienz:stop:30',
       'Interlaken Ost:end:0',
     ]);
+  });
+});
+
+describe('restChain: the timetable still ahead (0.68.0)', () => {
+  const rest = (hm: string, t = trip) => {
+    const s = liveState(t.chain.connections, at(hm));
+    return restChain(t, s, replanPoint(t, s, at(hm))!, at(hm));
+  };
+  it('on board: the same train from its next stop, then the rest', () => {
+    const c = rest('08:15')!;
+    expect(c.connections[0]!.sections[0]!.from.name).toBe('Zug');
+    expect(c.connections[0]!.sections[0]!.intermediate).toEqual([]);
+    expect(c.connections).toHaveLength(2);
+    expect(Date.parse(c.arr)).toBe(at('11:54'));
+  });
+  it('before its last stop, or waiting: the next train', () => {
+    for (const hm of ['08:30', '09:00']) {
+      const c = rest(hm)!;
+      expect(c.connections).toHaveLength(1);
+      expect(Date.parse(c.dep)).toBe(at('10:06'));
+    }
+  });
+  it('a train missed is not one still to take', () => {
+    const late = new Map([
+      [
+        'j1',
+        {
+          cancelled: false,
+          calls: [
+            {
+              key: ref('Luzern'),
+              name: 'Luzern',
+              arrEst: zurichDateTime(`${DATE}T10:20`),
+              passed: false,
+              cancelled: false,
+            },
+          ],
+        },
+      ],
+    ]);
+    const s = liveState(chain, at('10:25'), late);
+    expect(s.phase).toBe('waiting');
+    expect(restChain(trip, s, replanPoint(trip, s, at('10:25'))!, at('10:25'))).toBeUndefined();
+  });
+  it('another connection taken: what is ridden stays, and Undo has the trip before it', () => {
+    const s = liveState(chain, at('09:00'));
+    const d = { point: replanPoint(trip, s, at('09:00'))!, opened: { state: s, now: at('09:00') } };
+    const later = conn(
+      ride('PE LIX', [
+        ['Luzern', '11:06'],
+        ['Interlaken Ost', '12:54'],
+      ]),
+    );
+    const next = withRest(
+      trip,
+      d,
+      [{ index: 0, from: w('Luzern', 'start'), vias: [], to: w('Interlaken Ost', 'end') }],
+      { connections: [later], warnings: [], score: 0, dep: later.dep, arr: later.arr },
+      new Date(0),
+    );
+    expect(next.chain.dep).toBe(trip.chain.dep);
+    expect(next.chain.connections.map((c) => c.dep)).toEqual([chain[0]!.dep, later.dep]);
+    expect(next.previous!.chain).toEqual(trip.chain);
   });
 });
 

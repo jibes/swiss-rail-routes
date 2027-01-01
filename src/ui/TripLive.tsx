@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { trainGone, type LiveState } from '../core/live';
+import { held, type LiveState, type Risk } from '../core/live';
+import type { Section } from '../core/model';
 import type { PlannedTrip } from '../core/trip';
 import { undo } from '../core/trip';
 import { useT } from '../store';
@@ -7,6 +8,14 @@ import { useTrips } from '../trips';
 import { badge } from './format';
 import { hhmm } from './format';
 import type { useLive } from './useLive';
+
+/** Why the next train is none to take, in a few words (the card, the list). */
+export const heldText = (r: Risk, s: Section, t: ReturnType<typeof useT>) =>
+  r.reason === 'cancelled'
+    ? t('riskCancelled', { line: badge(s) })
+    : r.reason === 'notServed'
+      ? t('riskNotServed', { line: badge(s), stop: r.stop ?? '' })
+      : t('nowMissed');
 
 /** The next step in one sentence: what, when, where. */
 function NextStep({
@@ -33,10 +42,10 @@ function NextStep({
   const { next } = state;
   const ride = state.rides[next.ride]!;
   const inMin = Math.max(0, Math.round((next.at - now) / 60_000));
-  // Held at a change missed, its train gone: said so, with the way to another (0.63.3).
-  const missed = trainGone(state, now);
-  const label = missed
-    ? t('nowMissed')
+  // Its train missed, cancelled or not stopping here: said so, with the way to another.
+  const stuck = held(state, now);
+  const label = stuck
+    ? heldText(stuck, ride.s, t)
     : next.kind === 'alight'
       ? t('nowAlight', { stop: next.stop.name })
       : state.phase === 'before'
@@ -56,7 +65,7 @@ function NextStep({
             <span className="sr-only">{t('lateBy', { n: next.delayMin })}</span>
           </span>
         )}
-        {missed ? (
+        {stuck ? (
           <button type="button" className="text-button next-in" onClick={change}>
             {t('changeTrip')}
           </button>
@@ -133,7 +142,7 @@ export function TripLive({
             }
           />
           {state.risks
-            .filter((r) => !(r.reason === 'missed' && trainGone(state, live.now)))
+            .filter((r) => r !== held(state, live.now))
             .map((r, i) => {
               const ride = state.rides[r.ride]!;
               const at = ride.stops[0]!.name;

@@ -8,7 +8,6 @@ import { log } from '../io/log';
 import { planRoute } from '../io/planTrip';
 import { loadOptions, saveOptions } from '../io/tours';
 import { useTrips } from '../trips';
-import { useNow } from './useNow';
 import { usePrefs, useT } from '../store';
 import { hhmm, shortDate, zurichHm } from './format';
 import { Icon } from './icons';
@@ -19,7 +18,7 @@ interface Option {
   legs: Leg[];
 }
 
-const keyOf = (c: PlannedChain) => `${c.dep}|${c.arr}`;
+const keyOf = (c: PlannedChain) => `${Date.parse(c.dep)}|${Date.parse(c.arr)}`;
 
 /**
  * The connections found for the trip, as one strip (0.5.7). The arrows load more, earlier or
@@ -35,13 +34,14 @@ export function OptionsBar({
   choose,
   from,
   move,
-  fromNow = true,
+  floor,
 }: {
   /**
-   * Under way: a connection gone is none to choose (it would end the trip at once). Any other
-   * time (0.52.0: a trip put in after it ran, or one gone) every connection that day is.
+   * Under way: the earliest you can leave (now, or as you get to the next stop); a connection
+   * gone is none to choose. Any other time (0.52.0: a trip put in after it ran, or one gone)
+   * there is none, and every connection that day is.
    */
-  fromNow?: boolean;
+  floor?: number;
   trip: Trip;
   /** The screen's own plan (its options, the recommended one). */
   result: PlanResult | null;
@@ -90,10 +90,11 @@ export function OptionsBar({
     result?.options && result.legs ? result.options.map((c) => ({ c, legs: result.legs! })) : [];
   const extra = more.base === base ? more.list : [];
   const chosen = trip.chain && trip.legs ? [{ c: trip.chain, legs: trip.legs }] : [];
-  const now = useNow();
   // Gone already (under way): no option any more, but for the one chosen.
   const ahead = (o: Option) =>
-    !fromNow || Date.parse(o.c.dep) > now || (!!trip.chain && keyOf(o.c) === keyOf(trip.chain));
+    floor === undefined ||
+    Date.parse(o.c.dep) >= floor ||
+    (!!trip.chain && keyOf(o.c) === keyOf(trip.chain));
   const all = [...new Map([...extra, ...own, ...chosen].map((o) => [keyOf(o.c), o])).values()]
     .filter(ahead)
     .sort((a, b) => Date.parse(a.c.dep) - Date.parse(b.c.dep));
@@ -127,12 +128,12 @@ export function OptionsBar({
     // finds connections leaving at or after the time it is given).
     // Never from before now: a connection gone is none to choose (and choosing it would end the
     // trip at once).
-    const floor = fromNow ? Date.now() : -Infinity;
+    const least = floor ?? -Infinity;
     const at = Math.max(
-      floor,
+      least,
       dir === 'later' ? Date.parse(last.c.dep) + 60_000 : Date.parse(first.c.dep) - 120 * 60_000,
     );
-    if (dir === 'earlier' && Date.parse(first.c.dep) <= floor + 60_000) {
+    if (dir === 'earlier' && Date.parse(first.c.dep) <= least + 60_000) {
       log('options.more.none', { trip: trip.id, dir, why: 'now' });
       return setNone({ base, dir });
     }
@@ -148,7 +149,7 @@ export function OptionsBar({
         {
           ...trip,
           // Not under way, a time gone is asked for as such (planRoute's fromNow keeps it).
-          ...(fromNow ? {} : { editedAt: new Date().toISOString() }),
+          ...(floor !== undefined ? {} : { editedAt: new Date().toISOString() }),
           route: { ...trip.route, anchor: { departAt: zurichHm(at) } },
         },
         undefined,
@@ -158,7 +159,7 @@ export function OptionsBar({
         (c) =>
           !all.some((o) => keyOf(o.c) === keyOf(c)) &&
           dayOf(Date.parse(c.dep)) === trip.route.date &&
-          Date.parse(c.dep) > floor,
+          Date.parse(c.dep) >= least,
       );
       const fresh =
         dir === 'later'
@@ -216,7 +217,7 @@ export function OptionsBar({
               </span>
             )}
             {all.map(({ c, legs }) => {
-              const on = trip.chain?.dep === c.dep && trip.chain.arr === c.arr;
+              const on = keyOf(c) === chosenKey;
               return (
                 <button
                   key={keyOf(c)}
@@ -232,7 +233,7 @@ export function OptionsBar({
                 >
                   <b>
                     {hhmm(c.dep)}
-                    {c.dep === result?.recommended?.dep && c.arr === result.recommended.arr && (
+                    {result?.recommended && keyOf(c) === keyOf(result.recommended) && (
                       <span
                         className="best"
                         role="img"

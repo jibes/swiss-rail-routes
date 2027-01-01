@@ -24,6 +24,18 @@ export function recordedAnswer(body: string): string | null {
   return null;
 }
 
+/** A tour's recorded answer by its start and time (its index.json), for a question near it. */
+export function recordedFor(tour: string, q: { from: string; time: string }): string {
+  const index = JSON.parse(readFileSync(`${DIR}/${tour}/index.json`, 'utf8')) as Record<
+    string,
+    { from: string; time: string }
+  >;
+  const key = Object.keys(index).find(
+    (k) => index[k]!.from === q.from && index[k]!.time === q.time,
+  );
+  return gunzipSync(readFileSync(`${DIR}/${tour}/${key}.xml.gz`)).toString('utf8');
+}
+
 /** A Transitous answer (stations or a plan abroad) for the Worker's question (tests/fixtures/eu/e2e). */
 export function recordedEu(body: string): string | null {
   const key = createHash('sha1').update(body).digest('hex').slice(0, 12);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { expectedArrival } from '../core/live';
 import {
   dropLine,
@@ -46,6 +46,7 @@ import { RestApply } from './RestApply';
 import { staysOnDay } from '../core/stay';
 import { onwardFrom } from '../core/nights';
 import { restDraft, useRestDrafts } from './restDraft';
+import { useRest } from './useRest';
 
 /** Into that element (the map's column), else where it stands. */
 
@@ -115,15 +116,26 @@ export function TripScreen({ id }: { id: string }) {
   const live = useLive(liveTrip);
   // Under way, a change ahead being planned from where you are (0.62.0): the line waits for it.
   const pending = useRestDrafts((s) => (liveTrip ? !!s.drafts[liveTrip.id] : false));
+  // Under way the trip is followed (0.63.0): its plan's controls behind Change trip, back with
+  // Done. Change works on what lies ahead (`rest`, 0.68.0); a trip edited here that is live once
+  // planned (one put in after it left) stays open as it was, whole, until Done.
+  const [changing, setChanging] = useState<false | 'rest' | 'whole'>(false);
   // What lies ahead, from where you are: the entries before it stay as ridden (`fixed`), and an
   // edit of the line maps onto the rest by its place (the rest's own tail is the trip's).
-  const ahead =
-    liveTrip && live.state && !pending ? restDraft(liveTrip, live.state, live.now) : null;
+  // Before the first train has left nothing is behind you: null, and the trip is edited whole.
+  // A train you are not on after all (missed): the rest starts where it left you.
+  const current = live.state?.rides[live.state.current];
+  const currentKey = current ? `${current.leg}|${current.section}|${current.s.journey ?? ''}` : '';
+  const [offTrain, setOffTrain] = useState('');
+  const riding = live.state?.phase === 'riding';
+  const ahead = useMemo(() => {
+    if (!liveTrip || !live.state || pending || changing === 'whole') return null;
+    const off = riding && offTrain === currentKey;
+    return restDraft(liveTrip, off ? { ...live.state, phase: 'waiting' } : live.state, live.now);
+  }, [liveTrip, live.state, live.now, pending, changing, riding, offTrain, currentKey]);
   const planner = usePlanner(trip);
-  // Under way the trip is followed (0.63.0): its plan's controls behind Change trip, back with
-  // Done. An edit made here keeps them out, so a trip put in that goes live meanwhile stays open.
-  const [changing, setChanging] = useState(false);
   const following = !!liveTrip && !changing;
+  const rest = useRest(liveTrip, ahead?.opened.state, ahead, live.now, !!changing);
   const [open, setOpen] = useState<number | null>(null);
   // A change ahead left when the trip is no longer under way (arrived, moved off its day): nothing
   // would plan or offer to discard it (review, 0.65.0).
@@ -185,20 +197,20 @@ export function TripScreen({ id }: { id: string }) {
   const name = trip.name || autoName(route, stop, lineName) || t('newTour');
   const entries = entriesOf(route);
   const edit = (f: (r: Tour) => Tour) => {
-    setChanging(true);
+    setChanging(changing || 'whole');
     editRoute(id, f);
   };
   // Under way: the entries behind you, and an entry's place in the rest from where you are.
   const restEntries = ahead ? entriesOf(ahead.route) : [];
   const fixed = ahead ? entries.length - (restEntries.length - 1) : 0;
   /**
-   * A change of the line, at any time. Under way it is made on the rest from where you are,
-   * planned and then the trip's (`RestApply`); the way behind you stays as ridden.
+   * A change of the trip, at any time. Once a train has left it is made on the rest from where
+   * you are, planned and then the trip's (`RestApply`); the way behind you stays as ridden.
    */
   const change = (f: (r: Tour, at: (k: number) => number) => Tour) => {
-    if (!liveTrip) return edit((r) => f(r, (k) => k));
-    if (!ahead) return;
-    setChanging(true);
+    if (pending) return;
+    if (!ahead) return edit((r) => f(r, (k) => k));
+    setChanging('rest');
     const at = (k: number) => k - fixed + 1;
     log('replan.begin', { trip: id });
     useRestDrafts.getState().set(id, { ...ahead, route: f(ahead.route, at) });
@@ -252,8 +264,56 @@ export function TripScreen({ id }: { id: string }) {
     setOpen(null);
   };
 
+  /** The time to leave from: the trip's, or under way the rest's, from where you are. */
+  const leaveAt = (hm: string) => {
+    log('when.time', { trip: id, time: hm, rest: !!rest });
+    if (!rest) return edit((r) => ({ ...r, anchor: { departAt: hm } }));
+    change((r) => {
+      // Not before you can be there; in the evening an early hour is the next day's.
+      const least = zurichHm(rest.floor);
+      const nextDay = hm < least && Number(least.slice(0, 2)) - Number(hm.slice(0, 2)) > 12;
+      return {
+        ...r,
+        ...(nextDay ? { date: addDays(r.date, 1) } : {}),
+        anchor: { departAt: nextDay || hm > least ? hm : least },
+      };
+    });
+  };
+  // When, under way: the time from where you are only, as its day is the one you travel on.
+  const whenAhead = ahead && (
+    <div className="when">
+      {rest && (
+        <WhenField
+          type="time"
+          label={t('departFrom')}
+          value={rest.from}
+          accept={acceptTime}
+          commit={leaveAt}
+        >
+          {(hm) => (
+            <>
+              <Icon name="clock" size={18} />
+              {rest.at} · {hm}
+            </>
+          )}
+        </WhenField>
+      )}
+      {riding && offTrain !== currentKey && (
+        <button
+          type="button"
+          className="text-button"
+          onClick={() => {
+            log('rest.notOnTrain', { trip: id });
+            setOffTrain(currentKey);
+          }}
+        >
+          {t('notOnTrain')}
+        </button>
+      )}
+    </div>
+  );
   // When: the date and the time it leaves from, at the top (before it is under way).
-  const when = (
+  const when = whenAhead || (
     <div className="when">
       <WhenField
         type="date"
@@ -279,10 +339,7 @@ export function TripScreen({ id }: { id: string }) {
         label={t('departFrom')}
         value={anchor}
         accept={acceptTime}
-        commit={(hm) => {
-          log('when.time', { trip: id, time: hm });
-          edit((r) => ({ ...r, anchor: { departAt: hm } }));
-        }}
+        commit={leaveAt}
       >
         {(hm) => (
           <>
@@ -294,14 +351,32 @@ export function TripScreen({ id }: { id: string }) {
     </div>
   );
 
-  const optionsBar = (
+  const optionsBar = ahead ? (
+    rest && (
+      <OptionsBar
+        // Another rest, other connections: nothing carried over from the one before.
+        key={rest.trip.route.waypoints[0]!.stopRef}
+        floor={rest.floor}
+        trip={rest.trip}
+        result={rest.result}
+        planning={rest.planning}
+        failed={!!rest.error}
+        from={rest.from}
+        move={(min) => leaveAt(shiftHm(rest.from, min))}
+        choose={(c, legs) => {
+          setChanging('rest');
+          rest.choose(c, legs);
+        }}
+      />
+    )
+  ) : (
     <>
       {/* Failed with nothing to choose from: the notice says it, no empty strip. */}
       {route.waypoints.length >= 2 && !(failed && !planner.result?.options?.length) && (
         <OptionsBar
           // Under way, nothing that has left is offered (review, 0.65.0: Earlier asked for
           // trains gone, and taking one that had arrived ended the trip).
-          fromNow={!!liveTrip}
+          floor={liveTrip && changing !== 'whole' && live.state?.phase !== 'done' ? now : undefined}
           trip={trip}
           result={planner.result}
           planning={planning}
@@ -316,7 +391,7 @@ export function TripScreen({ id }: { id: string }) {
             // an edit) starts there.
             (
               log('options.choose', { trip: id, dep: c.dep, arr: c.arr }),
-              setChanging(true),
+              setChanging(changing || 'whole'),
               update(id, (x) =>
                 compactTrip({
                   ...x,
@@ -349,8 +424,9 @@ export function TripScreen({ id }: { id: string }) {
             // In words (review, 0.65.0): the title's pencil renames, this changes the trip.
             aria-label={t(changing ? 'doneChanging' : 'changeTrip')}
             onClick={() => {
-              setChanging(!changing);
+              setChanging(changing ? false : 'rest');
               setOpen(null);
+              setOffTrain('');
               setRenaming(false);
             }}
           >
@@ -525,7 +601,7 @@ export function TripScreen({ id }: { id: string }) {
       )}
 
       {/* Followed, what is live: progress, next step, risks; changing, only Undo (0.63.2). */}
-      {following && <TripLive live={live} change={() => setChanging(true)} />}
+      {following && <TripLive live={live} change={() => setChanging('rest')} />}
       {liveTrip && <UndoChange trip={liveTrip} />}
       {liveTrip && <RestApply trip={liveTrip} />}
       {
@@ -534,11 +610,21 @@ export function TripScreen({ id }: { id: string }) {
           {chain && !following && <TripFacts chain={chain} />}
           <PlanNotices
             state={
-              planning ? 'planning' : failed ? (planner.status as 'error' | 'unavailable') : 'done'
+              rest
+                ? rest.error
+                  ? rest.error.unavailable
+                    ? 'unavailable'
+                    : 'error'
+                  : 'done'
+                : planning
+                  ? 'planning'
+                  : failed
+                    ? (planner.status as 'error' | 'unavailable')
+                    : 'done'
             }
-            detail={planner.detail}
-            result={planner.result}
-            retry={planner.retry}
+            detail={rest?.error?.detail ?? planner.detail}
+            result={rest ? rest.result : planner.result}
+            retry={rest ? rest.retry : planner.retry}
           />
           {!following && !pending && optionsBar}
 
@@ -556,10 +642,9 @@ export function TripScreen({ id }: { id: string }) {
             setOpen={setOpen}
             live={liveTrip && live.state ? { state: live.state, now: live.now } : undefined}
             fixed={fixed}
-            // Under way while a change ahead is planned, or before the live state is known:
-            // nothing more is changed until it is the trip's.
+            // While a change ahead is planned nothing more is changed until it is the trip's.
             act={
-              following || (liveTrip && !ahead)
+              following || pending
                 ? undefined
                 : {
                     ...logged(id, {
@@ -569,8 +654,8 @@ export function TripScreen({ id }: { id: string }) {
                       stayUntil: (k, v) => change((r, at) => setEntryStayUntil(r, at(k), v)),
                       move: (from, to) => {
                         change((r, at) => moveEntry(r, at(from), at(to)));
-                        setOpen(liveTrip ? null : to);
-                        if (liveTrip) toLine();
+                        setOpen(ahead ? null : to);
+                        if (ahead) toLine();
                       },
                       remove: (k) => {
                         change((r, at) => removeEntry(r, at(k)));
@@ -580,7 +665,7 @@ export function TripScreen({ id }: { id: string }) {
                       // A station the plan chose, kept: yours after entry `k`, its panel open.
                       pin: (k, stop) => {
                         change((r, at) => insertEntries(r, at(k), [stationEntry(stop)]));
-                        setOpen(liveTrip ? null : k + 1);
+                        setOpen(ahead ? null : k + 1);
                       },
                       dropLine: (k) => change((r, at) => dropLine(r, at(k))),
                       addAfter: (k) => setSheet({ after: k }),

@@ -4,8 +4,9 @@
 // ridden. While it plans the line says so; where no plan comes, the change can be dropped.
 import { useEffect, useState } from 'react';
 import type { PlanResult } from '../core/planner/plan';
-import { mergeReplan, replanPoint } from '../core/replan';
-import { isPlanned, revise, type PlannedTrip } from '../core/trip';
+import { optionsKey } from '../core/answers';
+import { withRest } from '../core/replan';
+import { isPlanned, type PlannedTrip } from '../core/trip';
 import { log } from '../io/log';
 import { PlanningUnavailable, WorkerError } from '../io/ojp';
 import { planRoute } from '../io/planTrip';
@@ -13,6 +14,7 @@ import { useT } from '../store';
 import { useTrips } from '../trips';
 import { PlanNotices, type PlanState } from './PlanNotices';
 import { useRestDrafts } from './restDraft';
+import { restId } from './useRest';
 import { useStopIndex } from './useStopIndex';
 
 /** Edits come in bursts (a stay, then another): plan once they settle, as before it leaves. */
@@ -46,7 +48,7 @@ export function RestApply({ trip }: { trip: PlannedTrip }) {
       log('replan.start', { trip: id, stops: draft.waypoints.map((w) => w.name) });
       try {
         const r = await planRoute(
-          { ...trip, id: `${trip.id}-replan`, route: draft },
+          { ...trip, id: restId(trip.id), route: draft, editedAt: undefined },
           ctrl.signal,
           false,
         );
@@ -90,20 +92,13 @@ export function RestApply({ trip }: { trip: PlannedTrip }) {
     update(id, (x) =>
       !isPlanned(x)
         ? x
-        : revise(
-            x,
-            mergeReplan(
-              x,
-              replanPoint(x, d.opened.state, d.opened.now, (key) => {
-                const st = index?.byRef(key);
-                return st ? [st.lon, st.lat] : undefined;
-              }) || d.point,
-              r.legs ?? [],
-              c,
-            ),
-            new Date(),
-          ),
+        : withRest(x, d, r.legs ?? [], c, new Date(), (key) => {
+            const st = index?.byRef(key);
+            return st ? [st.lon, st.lat] : undefined;
+          }),
     );
+    // Its other connections are the strip's: the same stations from here, asked once.
+    drafts().planned(id, optionsKey(d.route), r);
     drafts().discard(id);
   }, [d, planned, json, changed, id, index, update, drafts]);
 

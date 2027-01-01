@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { journeysToWatch, liveRides, liveState, trainGone } from '../src/core/live';
+import { journeysToWatch, liveRides, liveState, held } from '../src/core/live';
 import type { JourneyStatus } from '../src/core/ojp/journey';
 import { zurichDateTime } from '../src/core/ojp/request';
 import { DATE, conn, ref, ride } from './helpers/timetable';
@@ -259,14 +259,18 @@ describe('liveState', () => {
     // Nothing to ask about a train that has gone.
     expect(journeysToWatch(s, at('11:00'))).toEqual([]);
     // Its train gone: the card says Train missed, the risk no more (0.64.2); not before it left.
-    expect(trainGone(s, at('11:00'))).toBe(true);
+    expect(held(s, at('11:00'))?.reason).toBe('missed');
     // A train cancelled is said as cancelled, not missed (review, 0.65.0).
     const gone = liveState(chain, at('09:10'), new Map([['j2', { cancelled: true, calls: [] }]]));
     expect(gone.phase).toBe('waiting');
-    expect(trainGone(gone, at('09:10'))).toBe(false);
+    expect(held(gone, at('09:10'))?.reason).toBe('cancelled');
+    // Already before the first train leaves (0.68.0: the card said "Next train, now").
+    const first = liveState(chain, at('07:50'), new Map([['j1', { cancelled: true, calls: [] }]]));
+    expect(first.phase).toBe('before');
+    expect(held(first, at('07:50'))?.reason).toBe('cancelled');
     expect(
-      trainGone(liveState(chain, at('08:50'), new Map([['j1', late('09:03')]])), at('08:50')),
-    ).toBe(false);
+      held(liveState(chain, at('08:50'), new Map([['j1', late('09:03')]])), at('08:50')),
+    ).toBeUndefined();
   });
 
   it('on board when your exit is not served: still riding, and told', () => {

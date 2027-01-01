@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { insertTemplate, newTour } from './helpers/edit';
-import { noticesFor, uniqueIds } from '../src/core/notify';
+import { noticesFor, notAgain, uniqueIds } from '../src/core/notify';
 import { zurichDateTime } from '../src/core/ojp/request';
 import { newTrip } from '../src/core/trip';
 import { DATE, conn, index, ref, ride, templates } from './helpers/timetable';
@@ -150,6 +150,49 @@ describe('noticesFor', () => {
     const list = noticesFor(t, at('08:00'), templates, stop);
     expect(list.filter((n) => n.kind === 'depart').map((n) => n.params.time)).toEqual(['15:58']);
     expect(list.filter((n) => n.kind === 'exit').map((n) => n.params.time)).toEqual(['17:58']);
+  });
+});
+
+describe('with what the trains report (0.68.0)', () => {
+  const late = (dep: string, arr: string, cancelled = false) =>
+    new Map([
+      [
+        'j1',
+        {
+          cancelled,
+          calls: [
+            { key: ref('Chur'), name: 'Chur', depEst: iso(dep), passed: false, cancelled: false },
+            {
+              key: ref('St. Moritz'),
+              name: 'St. Moritz',
+              arrEst: iso(arr),
+              passed: false,
+              cancelled: false,
+            },
+          ],
+        },
+      ],
+    ]);
+  const iso = (hm: string) => zurichDateTime(`${DATE}T${hm}`);
+  const list = (s: ReturnType<typeof late>, now = '08:00') =>
+    noticesFor(trip, at(now), templates, stop, s);
+
+  it('a late train: its notices as late; a cancelled one: none to leave or get off', () => {
+    const l = list(late('16:10', '18:10'));
+    const dep = l.find((n) => n.kind === 'depart')!;
+    expect([dep.at, dep.params.time]).toEqual([at('16:00'), '16:10']);
+    expect(l.find((n) => n.kind === 'exit')!.at).toBe(at('18:05'));
+    const gone = list(late('15:58', '17:58', true));
+    expect(gone.filter((n) => n.kind !== 'highlight')).toEqual([]);
+  });
+
+  it('one given is not given again for a minute or two, but for a real delay', () => {
+    const last = new Map<string, number>();
+    const given = (s: ReturnType<typeof late>, now: string) =>
+      notAgain(list(s, now), last, at(now)).filter((n) => n.kind === 'depart').length;
+    expect(given(late('15:58', '17:58'), '15:40')).toBe(1); // told at 15:48
+    expect(given(late('15:59', '17:59'), '15:48')).toBe(0);
+    expect(given(late('16:06', '18:06'), '15:50')).toBe(1); // 8 min late: told again at 15:56
   });
 });
 

@@ -52,7 +52,7 @@ const before = Date.parse(`${DATE}T06:00:00Z`);
 describe('scheduleTrips', () => {
   it('cancels what was scheduled first, then schedules the trains', async () => {
     const { scheduleTrips } = await setup(async () => ({ byRef: () => undefined }));
-    await scheduleTrips([trip], 'en', before);
+    await scheduleTrips([trip], 'en', new Map(), before);
     expect(calls).toEqual(['cancel', 'schedule 2']);
   });
 
@@ -60,7 +60,7 @@ describe('scheduleTrips', () => {
     const { scheduleTrips } = await setup(async () => {
       throw new Error('no index');
     });
-    await scheduleTrips([trip], 'en', before);
+    await scheduleTrips([trip], 'en', new Map(), before);
     expect(calls).toEqual(['cancel', 'schedule 2']);
   });
 });

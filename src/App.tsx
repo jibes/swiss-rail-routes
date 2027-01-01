@@ -14,7 +14,7 @@ import { useSync, watchSync } from './io/sync';
 import { liveTrip } from './core/trip';
 import { migratePastTrips } from './io/migratePast';
 import { expectedArrival } from './core/live';
-import { useLiveStatus } from './ui/useLive';
+import { LiveWatch, loadLiveStatus, useLiveStatus } from './ui/useLive';
 import { onNotificationTap, scheduleTrips } from './io/notifications';
 import { isNative } from './native';
 import { tripsLoaded as tripsRead, useTrips } from './trips';
@@ -134,21 +134,26 @@ export function App() {
   useEffect(() => {
     void load();
     void loadTrips();
+    void loadLiveStatus();
   }, [load, loadTrips]);
-  // Android: trip notifications follow the saved trips (scheduled anew on every change).
+  // Android: trip notifications follow the saved trips (scheduled anew on every change,
+  // and at every live answer: a late train's are late too).
   const trips = useTrips((s) => s.trips);
+  const status = useLiveStatus((s) => s.status);
+  const liveLoaded = useLiveStatus((s) => s.loaded);
   useEffect(() => {
-    if (!tripsLoaded) return;
-    const timer = setTimeout(() => void scheduleTrips(trips, lang), 500);
+    if (!tripsLoaded || !liveLoaded) return;
+    const timer = setTimeout(() => void scheduleTrips(trips, lang, status), 500);
     // Back in the app: notifications may have been allowed in the system settings meanwhile.
     const back = () =>
-      document.visibilityState === 'visible' && void scheduleTrips(useTrips.getState().trips, lang);
+      document.visibilityState === 'visible' &&
+      void scheduleTrips(useTrips.getState().trips, lang, useLiveStatus.getState().status);
     document.addEventListener('visibilitychange', back);
     return () => {
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', back);
     };
-  }, [trips, tripsLoaded, lang]);
+  }, [trips, tripsLoaded, lang, status, liveLoaded]);
   useEffect(() => watchBack(), []);
   // Trips without a timetable (changed elsewhere, left before planning) are planned meanwhile.
   useEffect(() => (loaded && tripsLoaded ? watchAutoPlan() : undefined), [loaded, tripsLoaded]);
@@ -174,7 +179,7 @@ export function App() {
   // Opening the app during a trip goes straight to it (once, from the start screen). A reload
   // stays where it was: it is not an opening.
   useEffect(() => {
-    if (!tripsLoaded || opened.current) return;
+    if (!tripsLoaded || !liveLoaded || opened.current) return;
     opened.current = true;
     if (location.hash && location.hash !== '#/') return;
     // Once per tab (or app start): sessionStorage outlives a reload, not a closed tab.
@@ -189,10 +194,11 @@ export function App() {
       t.chain ? expectedArrival(t.chain.connections, status) : undefined,
     );
     if (live) location.hash = `/trip/${live.id}`;
-  }, [tripsLoaded]);
+  }, [tripsLoaded, liveLoaded]);
 
   return (
     <>
+      <LiveWatch />
       <Migrate loaded={loaded} tripsLoaded={tripsLoaded} />
       {loaded && tripsLoaded ? (
         columns > 1 ? (

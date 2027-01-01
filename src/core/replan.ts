@@ -6,7 +6,8 @@ import { changeWarning, type PlannedChain } from './planner/plan';
 import { normalise } from './edit';
 import { stopKey } from './stops';
 import { zurichDateTime } from './ojp/request';
-import type { PlannedTrip as Trip, TripVersion } from './trip';
+import { walkMinutes } from './planner/connection';
+import { revise, type PlannedTrip as Trip, type TripVersion } from './trip';
 
 export interface ReplanPoint {
   stop: { stopRef: string; name: string };
@@ -113,6 +114,62 @@ export function replanPoint(
     at,
     keep: [...chain.slice(0, ride.leg), ...cut],
     leg: ride.leg,
+  };
+}
+
+/**
+ * The timetable still ahead from the point (0.68.0): what the options strip shows as chosen under
+ * way, the same train riding on included. None when its first train is gone.
+ */
+export function restChain(
+  trip: Trip,
+  state: LiveState,
+  point: ReplanPoint,
+  now: number,
+): PlannedChain | undefined {
+  const ride = state.rides[state.current];
+  if (!ride) return undefined;
+  const c = trip.chain.connections[ride.leg]!;
+  let sections: Section[];
+  if (state.phase === 'riding') {
+    const calls = [ride.s.from, ...ride.s.intermediate, ride.s.to];
+    const m = calls.findIndex(
+      (x, k) => k > (state.between?.i ?? 0) && stopKey(x.stopRef) === stopKey(point.stop.stopRef),
+    );
+    const on = m > 0 && m < calls.length - 1;
+    sections = [
+      ...(on ? [{ ...ride.s, from: calls[m]!, intermediate: ride.s.intermediate.slice(m) }] : []),
+      ...c.sections.slice(ride.section + 1),
+    ];
+  } else {
+    if ((ride.stops[0]!.dep ?? 0) <= now) return undefined;
+    sections = c.sections.slice(ride.section);
+  }
+  // A walk alone at the end of the connection is no train to choose.
+  const rides = sections.filter((s) => s.mode !== 'walk');
+  const later = trip.chain.connections.slice(ride.leg + 1);
+  const first = sections[0];
+  const walk = first?.mode === 'walk' ? walkMinutes(first) * 60_000 : 0;
+  const dep = rides[0]?.from.dep;
+  const head: Connection[] =
+    first && dep
+      ? [
+          {
+            ...c,
+            sections,
+            dep: walk ? new Date(Date.parse(dep) - walk).toISOString() : dep,
+            transfers: rides.length - 1,
+          },
+        ]
+      : [];
+  const connections = [...head, ...later];
+  if (!connections.length) return undefined;
+  return {
+    connections,
+    warnings: [],
+    score: 0,
+    dep: connections[0]!.dep,
+    arr: connections.at(-1)!.arr,
   };
 }
 
@@ -266,4 +323,26 @@ export function mergeReplan(
       arr: connections.at(-1)!.arr,
     },
   };
+}
+
+/** A change of what lies ahead, as it began: where you were, when, on which version. */
+export interface RestChange {
+  point: ReplanPoint;
+  opened: { state: LiveState; now: number };
+}
+
+/**
+ * The trip with another rest (a station, a time or another connection, all one way since
+ * 0.68.0): what is travelled, then the new plan. The version before it is kept for Undo.
+ */
+export function withRest(
+  trip: Trip,
+  d: RestChange,
+  legs: Leg[],
+  chain: PlannedChain,
+  now: Date,
+  pos?: StopPosition,
+): Trip {
+  const point = replanPoint(trip, d.opened.state, d.opened.now, pos) ?? d.point;
+  return revise(trip, mergeReplan(trip, point, legs, chain), now);
 }

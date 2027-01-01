@@ -1,7 +1,7 @@
 import { encodeTour } from '../tests/helpers/share';
 import { FIXTURE_DATE } from '../tests/acceptance/ojp';
 import { acceptanceTours } from '../tests/acceptance/tours';
-import { BEFORE, expect, newTrip, pick, planShared, test } from './fixtures';
+import { BEFORE, expect, newTrip, pick, planShared, recordedFor, test } from './fixtures';
 
 // T5 (Interlaken Ost 09:04 → Kleine Scheidegg), lived through with a controlled clock.
 // Live calls (/journey) are not recorded: the screen falls back to timetable times.
@@ -94,7 +94,12 @@ test('under way, Change trip: time and options there; a stop added ahead, undone
   await expect(page.getByLabel('Leave from (time)')).toHaveCount(1);
   await expect(page.getByRole('group', { name: 'Alternatives' })).toBeVisible();
   // Nothing gone is offered under way (review, 0.65.0: Earlier asked for the 08:04, gone; an
-  // unrecorded query fails this test).
+  // unrecorded query fails this test). Since 0.68.0 the time and the options are those of what
+  // lies ahead: from the train's next stop, the day no longer to choose.
+  await expect(page.getByLabel('Date')).toHaveCount(0);
+  await expect(page.locator('.when')).toContainText('Zweilütschinen · 09:17');
+  const strip = page.getByRole('group', { name: 'Alternatives' });
+  await expect(strip.locator('[aria-pressed="true"]')).toHaveText(/^09:17/);
   await page.getByRole('button', { name: 'Earlier connections' }).click();
   await expect(page.getByText('No earlier connection on this day.')).toBeVisible();
   // A panel open, then Done: closed with it, so Back is not taken by it (review, 0.65.0).
@@ -329,4 +334,104 @@ test('a trip already under way can be put in', async ({ page }) => {
   await expect(page.getByText('R62', { exact: true }).first()).toBeVisible();
   // Put in here, it stays open for changing: no switch to following under your hands.
   await expect(time).toBeVisible();
+});
+
+// A connection of what lies ahead, chosen like a station changed (0.68.0): the way ridden stays,
+// and Undo takes it back. Before, picking the 11:34 on the 09:04 dropped the ride, for good.
+test('under way, another connection is taken from where you are, undone', async ({ page }) => {
+  await page.clock.install({ time: new Date(`${FIXTURE_DATE}T07:50:00Z`) });
+  await planShared(page, encodeTour({ ...acceptanceTours(FIXTURE_DATE).T5!, name: 'T5' }));
+  await page.clock.runFor('25:00'); // 09:15, on the R62 before Zweilütschinen
+  await page.getByRole('button', { name: 'Change trip' }).click();
+  const strip = page.getByRole('group', { name: 'Alternatives' });
+  await strip.getByRole('button', { name: /^09:18/ }).click();
+  const line = page.getByRole('list', { name: 'The trip', exact: true });
+  await expect(line.locator('.station', { hasText: 'Grindelwald' }).first()).toBeVisible();
+  // Still on the train you are on, from where you set off.
+  await expect(line.locator('.ride.here')).toHaveCount(1);
+  await expect(line.locator('.station').first()).toContainText('Interlaken Ost');
+  await expect(line.locator('.station').first()).toContainText('09:04');
+  await expect(strip.locator('[aria-pressed="true"]')).toHaveText(/^09:18/);
+  await page.getByRole('button', { name: 'Undo last change' }).click();
+  await expect(line.locator('.station', { hasText: 'Lauterbrunnen' }).first()).toBeVisible();
+  await expect(line.locator('.station', { hasText: 'Grindelwald' })).toHaveCount(0);
+  await expect(strip.locator('[aria-pressed="true"]')).toHaveText(/^09:17/);
+});
+
+// The app takes you to be on a train once it has left; missed after all, one tap says so, and
+// the next ones are offered from where it left you (0.68.0).
+test('not on this train: the next ones from where it left', async ({ page }) => {
+  await page.clock.install({ time: new Date(`${FIXTURE_DATE}T07:50:00Z`) });
+  await planShared(page, encodeTour({ ...acceptanceTours(FIXTURE_DATE).T5!, name: 'T5' }));
+  await page.clock.runFor('25:00');
+  // The answer to the same question at 09:00: what has left by now is not offered.
+  await page.route(/\/trip$/, (route) => {
+    const q = JSON.parse(route.request().postData()!) as { origin: { name: string } };
+    return q.origin.name === 'Interlaken Ost'
+      ? route.fulfill({
+          contentType: 'application/xml',
+          body: recordedFor('T5', { from: 'Interlaken Ost', time: `${FIXTURE_DATE}T09:00` }),
+        })
+      : route.fallback();
+  });
+  await page.getByRole('button', { name: 'Change trip' }).click();
+  await page.getByRole('button', { name: 'Not on this train?' }).click();
+  await expect(page.locator('.when')).toContainText('Interlaken Ost');
+  const strip = page.getByRole('group', { name: 'Alternatives' });
+  await expect(strip.getByRole('button', { name: /^09:34/ })).toBeVisible();
+  await expect(strip.getByRole('button', { name: /^(08|09:04)/ })).toHaveCount(0);
+  await strip.getByRole('button', { name: /^09:34/ }).click();
+  const line = page.getByRole('list', { name: 'The trip', exact: true });
+  await expect(line.locator('.station').first()).toContainText('09:34');
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.locator('.next')).toContainText('09:34');
+  await expect(page.getByRole('button', { name: 'Undo last change' })).toBeVisible();
+});
+
+const tripInfo = (calls: string, cancelled = false) =>
+  '<?xml version="1.0" encoding="utf-8"?><OJP xmlns:siri="http://www.siri.org.uk/siri" xmlns="http://www.vdv.de/ojp"><OJPResponse><siri:ServiceDelivery><OJPTripInfoDelivery><TripInfoResult>' +
+  calls +
+  (cancelled ? '<Service><Cancelled>true</Cancelled></Service>' : '') +
+  '</TripInfoResult></OJPTripInfoDelivery></siri:ServiceDelivery></OJPResponse></OJP>';
+
+test('a train cancelled: said in the card and on the list, with the way to another', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date(`${FIXTURE_DATE}T07:50:00Z`) });
+  await page.route(/\/journey$/, (route) =>
+    route.fulfill({ contentType: 'application/xml', body: tripInfo('', true) }),
+  );
+  await planShared(page, encodeTour({ ...acceptanceTours(FIXTURE_DATE).T5!, name: 'T5' }));
+  const card = page.locator('.next');
+  await expect(card).toContainText('R62 is cancelled');
+  await expect(card.getByRole('button', { name: 'Change trip' })).toBeVisible();
+  // Said once: no notice beside the card for the same train.
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.goto('./#/trips');
+  await expect(page.locator('.card.live .sub')).toContainText('09:04 · R62 is cancelled');
+});
+
+// The list asks too (0.68.0: only the trip's screen did), and the last answer outlives a restart.
+test('a delay is known on the list, and after a restart without the network', async ({ page }) => {
+  await page.clock.install({ time: new Date(`${FIXTURE_DATE}T07:30:00Z`) }); // 08:30, not live yet
+  let answer = true;
+  await page.route(/\/journey$/, (route) =>
+    answer
+      ? route.fulfill({
+          contentType: 'application/xml',
+          body: tripInfo(
+            '<OnwardCall><siri:StopPointRef>ch:1:sloid:7492:0:94927</siri:StopPointRef><StopPointName><Text xml:lang="de">Interlaken Ost</Text></StopPointName>' +
+              `<ServiceDeparture><TimetabledTime>${FIXTURE_DATE}T08:04:00Z</TimetabledTime><EstimatedTime>${FIXTURE_DATE}T08:11:00Z</EstimatedTime></ServiceDeparture></OnwardCall>`,
+          ),
+        })
+      : route.abort(),
+  );
+  await planShared(page, encodeTour({ ...acceptanceTours(FIXTURE_DATE).T5!, name: 'T5' }));
+  await page.goto('./#/trips');
+  await page.clock.runFor('16:00');
+  const sub = page.locator('.card.live .sub');
+  await expect(sub).toContainText('09:11 · R62');
+  answer = false;
+  await page.reload();
+  await expect(sub).toContainText('09:11 · R62');
 });

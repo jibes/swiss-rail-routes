@@ -1,6 +1,7 @@
 // Trip notifications in the Android app (local, scheduled from the timetable; none on the web).
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { noticesFor, uniqueIds, type Notice } from '../core/notify';
+import { notAgain, noticesFor, uniqueIds, type Notice } from '../core/notify';
+import type { JourneyStatus } from '../core/ojp/journey';
 import { isPlanned, type Trip } from '../core/trip';
 import { localParams } from '../core/data';
 import { TEMPLATES } from '../data';
@@ -35,6 +36,11 @@ function text(n: Notice, lang: Lang) {
   };
 }
 
+type Status = Map<string, JourneyStatus>;
+/** When each notice was last to be given, this run of the app (`notAgain`). */
+const last = new Map<string, number>();
+let lastStatus: Status = new Map();
+
 let queue: Promise<unknown> = Promise.resolve();
 
 /**
@@ -42,15 +48,21 @@ let queue: Promise<unknown> = Promise.resolve();
  * (the last upcoming trip deleted, here or through sync). Calls run one after another, so an
  * older one never schedules after a newer one cancelled. Never asks for permission itself.
  */
-export function scheduleTrips(trips: Trip[], lang: Lang, now = Date.now()): Promise<unknown> {
+export function scheduleTrips(
+  trips: Trip[],
+  lang: Lang,
+  status: Status = lastStatus,
+  now = Date.now(),
+): Promise<unknown> {
   if (!isNative) return Promise.resolve();
+  lastStatus = status;
   queue = queue
-    .then(() => reschedule(trips, lang, now))
+    .then(() => reschedule(trips, lang, status, now))
     .catch((e: unknown) => log('notify.fail', { e }));
   return queue;
 }
 
-async function reschedule(trips: Trip[], lang: Lang, now: number) {
+async function reschedule(trips: Trip[], lang: Lang, status: Status, now: number) {
   const perm = (await LocalNotifications.checkPermissions()).display;
   if (perm !== 'granted') {
     log('notify.skip', { permission: perm });
@@ -69,9 +81,13 @@ async function reschedule(trips: Trip[], lang: Lang, now: number) {
     return null;
   });
   const notices = uniqueIds(
-    trips
-      .filter(isPlanned)
-      .flatMap((t) => noticesFor(t, now, TEMPLATES, (r) => index?.byRef(stopKey(r)))),
+    notAgain(
+      trips
+        .filter(isPlanned)
+        .flatMap((t) => noticesFor(t, now, TEMPLATES, (r) => index?.byRef(stopKey(r)), status)),
+      last,
+      now,
+    ),
   );
   await LocalNotifications.createChannel({
     id: CHANNEL,

@@ -5,6 +5,7 @@ import { linesOf } from './line';
 import { highlightName, type RouteTemplate } from './data';
 import type { LatLon } from './model';
 import { liveRides, type LiveRide } from './live';
+import type { JourneyStatus } from './ojp/journey';
 import { runsOn } from './planner/connection';
 import { directionOn, flipSide } from './seat';
 import { dayAt, sunset } from './sun';
@@ -55,6 +56,27 @@ export function uniqueIds<N extends { id: number }>(notices: N[]): N[] {
   });
 }
 
+/** A notice given is given again only once its time has moved by this much. */
+export const AGAIN_MIN = 3;
+
+/** What a notice is about, whatever its time: the same train, stop or highlight of a trip. */
+const about = ({ tripId, kind, params: p }: Notice) =>
+  [tripId, kind, p.line ?? '', p.from ?? p.stop ?? p.highlight ?? ''].join('|');
+
+/**
+ * Leaves out those already given (0.68.0: scheduled anew at every live answer, a train a minute
+ * later each time would be told each time). `last`: when each was last to be told, kept up here.
+ */
+export function notAgain(notices: Notice[], last: Map<string, number>, now: number): Notice[] {
+  return notices.filter((n) => {
+    const key = about(n);
+    const was = last.get(key);
+    if (was !== undefined && was <= now && Math.abs(n.at - was) < AGAIN_MIN * 60_000) return false;
+    last.set(key, n.at);
+    return true;
+  });
+}
+
 const hhmm = (t: number) =>
   new Intl.DateTimeFormat('de-CH', {
     timeZone: 'Europe/Zurich',
@@ -67,6 +89,8 @@ export function noticesFor(
   now: number,
   templates: RouteTemplate[],
   stop: (ref: string) => LatLon | undefined,
+  /** What the trains report (0.68.0): expected times, and none for a train not to be taken. */
+  status: Map<string, JourneyStatus> = new Map(),
 ): Notice[] {
   // Turned quiet (⋯ → Notifications off, 0.44.0): none, on every device.
   if (trip.quiet) return [];
@@ -77,7 +101,7 @@ export function noticesFor(
     n++;
     if (at > now) out.push({ id: b + n, kind, at, params, tripId: trip.id });
   };
-  const rides = liveRides(trip.chain.connections, new Map());
+  const rides = liveRides(trip.chain.connections, status);
   // The same train on both sides of a stop (a replan from on board): you stay seated, so
   // neither its exit nor the next departure is a notice.
   const through = (a?: LiveRide, b?: LiveRide) => !!a && !!b && runsOn(a.s, b.s);
@@ -85,7 +109,8 @@ export function noticesFor(
     const board = r.stops[0]!;
     const exit = r.stops.at(-1)!;
     const line = r.s.line ?? [r.s.category, r.s.number].filter(Boolean).join(' ');
-    if (board.dep && !through(rides[i - 1], r))
+    const gone = r.cancelled || board.cancelled;
+    if (board.dep && !gone && !through(rides[i - 1], r))
       push('depart', board.dep - BEFORE_DEPARTURE_MIN * 60_000, {
         line,
         to: r.s.to.name,
@@ -93,7 +118,7 @@ export function noticesFor(
         platform: board.platform ?? '',
         from: board.name,
       });
-    if (exit.arr && !through(r, rides[i + 1]))
+    if (exit.arr && !gone && !through(r, rides[i + 1]))
       push('exit', exit.arr - BEFORE_EXIT_MIN * 60_000, { stop: exit.name, time: hhmm(exit.arr) });
   });
 

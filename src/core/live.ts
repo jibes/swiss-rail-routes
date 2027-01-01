@@ -251,17 +251,20 @@ export function liveState(
 }
 
 /**
- * Held at a change whose train has gone (0.63.3): the card says Train missed. Then the risk that
- * said it would be missed is said already, and in the wrong tense: shown no more (0.64.2).
+ * Why you cannot take the next train (0.63.3, all three reasons since 0.68.0): missed (its train
+ * gone; until then it is a risk), cancelled, or not stopping where you board. The card and the
+ * list say it in place of the next step, with the way to another; the same risk is not said twice.
  */
-export function trainGone(state: LiveState, now: number): boolean {
+export function held(state: LiveState, now: number): Risk | undefined {
   const n = state.next;
-  // Missed, not cancelled or no longer stopping here: those say so themselves (review, 0.65.0).
-  return (
-    state.phase === 'waiting' &&
-    n?.kind === 'board' &&
-    n.at < now - 60_000 &&
-    state.risks.some((r) => r.ride === n.ride && r.reason === 'missed')
+  if ((state.phase !== 'waiting' && state.phase !== 'before') || n?.kind !== 'board')
+    return undefined;
+  return state.risks.find(
+    (r) =>
+      r.ride === n.ride &&
+      (r.reason === 'cancelled' ||
+        (r.reason === 'notServed' && n.stop.cancelled) ||
+        (r.reason === 'missed' && n.at < now - 60_000)),
   );
 }
 

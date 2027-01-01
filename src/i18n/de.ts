@@ -135,6 +135,8 @@ export const de = {
   nowDepart: 'Abfahrt',
   nowChange: 'Nächster Zug',
   nowMissed: 'Zug verpasst',
+  /** Under way, changing: the trip goes on from where this train left you. */
+  notOnTrain: 'Nicht in diesem Zug?',
   nowNow: 'jetzt',
   inMin: 'in {n} min',
   toward: 'nach {to}',
