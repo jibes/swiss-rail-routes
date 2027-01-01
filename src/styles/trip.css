@@ -264,6 +264,10 @@
   color: var(--ink-2);
 }
 
+.opt .late {
+  color: var(--red);
+}
+
 .opt[aria-pressed='true'] {
   background: var(--ink);
   color: var(--bg);

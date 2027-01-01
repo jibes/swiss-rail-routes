@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { optionsKey } from '../core/answers';
 import type { Leg } from '../core/model';
+import { leavesAt, planEarlier } from '../core/planner/options';
 import type { PlanResult, PlannedChain } from '../core/planner/plan';
 import { dayOf, otherDay, type Trip } from '../core/trip';
 import { daysBetween } from '../core/stay';
@@ -18,6 +19,7 @@ interface Option {
   legs: Leg[];
 }
 
+const lateBy = (c: PlannedChain) => Math.round((leavesAt(c) - Date.parse(c.dep)) / 60_000);
 const keyOf = (c: PlannedChain) => `${Date.parse(c.dep)}|${Date.parse(c.arr)}`;
 
 /**
@@ -90,10 +92,11 @@ export function OptionsBar({
     result?.options && result.legs ? result.options.map((c) => ({ c, legs: result.legs! })) : [];
   const extra = more.base === base ? more.list : [];
   const chosen = trip.chain && trip.legs ? [{ c: trip.chain, legs: trip.legs }] : [];
-  // Gone already (under way): no option any more, but for the one chosen.
+  // Gone already (under way), by when it is expected to leave (0.70.0: a late train can still be
+  // caught): no option any more, but for the one chosen.
   const ahead = (o: Option) =>
     floor === undefined ||
-    Date.parse(o.c.dep) >= floor ||
+    leavesAt(o.c) >= floor ||
     (!!trip.chain && keyOf(o.c) === keyOf(trip.chain));
   const all = [...new Map([...extra, ...own, ...chosen].map((o) => [keyOf(o.c), o])).values()]
     .filter(ahead)
@@ -124,15 +127,13 @@ export function OptionsBar({
     const first = all[0];
     const last = all.at(-1);
     if (!first || !last) return;
-    // Later: from just after the last option. Earlier: two hours before the first (the planner
-    // finds connections leaving at or after the time it is given).
+    // Later: from just after the last option. Earlier: those that day up to the first
+    // (`planEarlier`).
     // Never from before now: a connection gone is none to choose (and choosing it would end the
     // trip at once).
     const least = floor ?? -Infinity;
-    const at = Math.max(
-      least,
-      dir === 'later' ? Date.parse(last.c.dep) + 60_000 : Date.parse(first.c.dep) - 120 * 60_000,
-    );
+    const at =
+      dir === 'later' ? Math.max(least, Date.parse(last.c.dep) + 60_000) : Date.parse(first.c.dep);
     if (dir === 'earlier' && Date.parse(first.c.dep) <= least + 60_000) {
       log('options.more.none', { trip: trip.id, dir, why: 'now' });
       return setNone({ base, dir });
@@ -145,21 +146,25 @@ export function OptionsBar({
     setBusy(dir);
     setNone(null);
     try {
-      const r = await planRoute(
-        {
-          ...trip,
-          // Not under way, a time gone is asked for as such (planRoute's fromNow keeps it).
-          ...(floor !== undefined ? {} : { editedAt: new Date().toISOString() }),
-          route: { ...trip.route, anchor: { departAt: zurichHm(at) } },
-        },
-        undefined,
-        false,
-      );
+      const ask = (route: Trip['route']) =>
+        planRoute(
+          {
+            ...trip,
+            // Not under way, a time gone is asked for as such (planRoute's fromNow keeps it).
+            ...(floor !== undefined ? {} : { editedAt: new Date().toISOString() }),
+            route,
+          },
+          undefined,
+          false,
+        );
+      const r = await (dir === 'later'
+        ? ask({ ...trip.route, anchor: { departAt: zurichHm(at) } })
+        : planEarlier(trip.route, at, least, ask));
       const found = (r.options ?? []).filter(
         (c) =>
           !all.some((o) => keyOf(o.c) === keyOf(c)) &&
           dayOf(Date.parse(c.dep)) === trip.route.date &&
-          Date.parse(c.dep) >= least,
+          leavesAt(c) >= least,
       );
       const fresh =
         dir === 'later'
@@ -233,6 +238,14 @@ export function OptionsBar({
                 >
                   <b>
                     {hhmm(c.dep)}
+                    {/* Late already, as the line says it. */}
+                    {lateBy(c) > 0 && (
+                      <span className="late">
+                        {' '}
+                        <span aria-hidden="true">+{lateBy(c)}</span>
+                        <span className="sr-only">{t('lateBy', { n: lateBy(c) })}</span>
+                      </span>
+                    )}
                     {result?.recommended && keyOf(c) === keyOf(result.recommended) && (
                       <span
                         className="best"

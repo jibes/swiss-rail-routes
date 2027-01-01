@@ -20,6 +20,7 @@ import {
   visited,
   walkMinutes,
 } from './connection';
+import { pickOptions } from './options';
 import { passesVias, stitched, type Query } from './stitch';
 
 /**
@@ -84,7 +85,7 @@ export interface PlannedChain {
 }
 
 export interface PlanResult {
-  /** Up to 3 chains that leave at different times, earliest first. */
+  /** The chains worth taking (`pickOptions`), earliest first. */
   options?: PlannedChain[];
   /** The best-scored option (also in `options`). */
   recommended?: PlannedChain;
@@ -539,32 +540,6 @@ async function planFrom(
     warnings: picked.recommended?.warnings.map((w) => w.type),
   });
   return { ...picked, relaxed: relaxedOut, legs, chains: done };
-}
-
-/**
- * Up to 3 options that leave at different times: the best-scored one, the earliest and the
- * latest other departure (each the best chain for its departure), sorted by departure.
- */
-export function pickOptions(
-  chains: PlannedChain[],
-  /** Arrive by: of equally good ones, the one leaving last (not an hour early). */
-  late = false,
-): Pick<PlanResult, 'options' | 'recommended'> {
-  if (!chains.length) return {};
-  const perStart = new Map<string, PlannedChain>();
-  const tie = (a: PlannedChain, b: PlannedChain) => (late ? ms(b.dep) - ms(a.dep) : 0);
-  for (const c of [...chains].sort((a, b) => a.score - b.score || tie(a, b)))
-    if (!perStart.has(c.dep)) perStart.set(c.dep, c);
-  const distinct = [...perStart.values()];
-  const recommended = distinct[0]!;
-  const others = distinct.slice(1).sort((a, b) => ms(a.dep) - ms(b.dep));
-  const picked = new Set(
-    [recommended, others[0], others.at(-1)].filter((c): c is PlannedChain => !!c),
-  );
-  return {
-    recommended,
-    options: [...picked].sort((a, b) => ms(a.dep) - ms(b.dep)),
-  };
 }
 
 /**

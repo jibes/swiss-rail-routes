@@ -1,5 +1,6 @@
 // The planner: round trips, loops, reservation trains, lines and legs, options (split from
 // planner.test.ts, which outgrew 800 lines).
+import { pickOptions } from '../src/core/planner/options';
 import { describe, expect, it } from 'vitest';
 import {
   addWaypoint,
@@ -10,13 +11,7 @@ import {
   setStop,
 } from './helpers/edit';
 import type { Tour } from '../src/core/model';
-import {
-  legRules,
-  mergeRepeats,
-  pickOptions,
-  plan,
-  type PlannedChain,
-} from '../src/core/planner/plan';
+import { legRules, mergeRepeats, plan, type PlannedChain } from '../src/core/planner/plan';
 import {
   entriesOf,
   insertEntries,
@@ -289,28 +284,36 @@ describe('planned legs', () => {
 });
 
 describe('options', () => {
-  const chain = (dep: string, score: number): PlannedChain => ({
+  const chain = (dep: string, score: number, arr = '18:00'): PlannedChain => ({
     connections: [],
     warnings: [],
     score,
     dep: `2026-11-07T${dep}:00Z`,
-    arr: `2026-11-07T18:00:00Z`,
+    arr: `2026-11-07T${arr}:00Z`,
   });
 
-  it('offers up to 3 departures: the best, the earliest and the latest other, by time', () => {
+  // Zürich–Bern (0.70.0): the 10:32 was left out between the 10:06 and the 11:02.
+  it('offers every departure worth taking, each its best chain, by time', () => {
     const r = pickOptions([
-      chain('08:00', 50),
-      chain('07:00', 80),
-      chain('09:00', 60),
-      chain('10:00', 90),
-      chain('07:00', 70),
+      chain('10:02', 50, '11:00'),
+      chain('10:06', 90, '11:28'),
+      chain('10:08', 95, '11:40'),
+      chain('10:32', 80, '11:28'),
+      chain('11:02', 110, '12:00'),
+      chain('11:02', 120, '12:20'),
     ]);
-    expect(r.options!.map((c) => [c.dep.slice(11, 16), c.score])).toEqual([
-      ['07:00', 70],
-      ['08:00', 50],
-      ['10:00', 90],
-    ]);
-    expect(r.recommended!.dep).toContain('08:00');
+    expect(r.options!.map((c) => c.dep.slice(11, 16))).toEqual(['10:02', '10:32', '11:02']);
+    expect(r.options!.at(-1)!.score).toBe(110);
+    expect(r.recommended!.dep).toContain('10:02');
+  });
+
+  it('keeps one another beats by time alone: it has fewer warnings', () => {
+    const warned = {
+      ...chain('10:32', 80, '11:28'),
+      warnings: [{ severity: 'warn' }] as unknown as PlannedChain['warnings'],
+    };
+    const r = pickOptions([chain('10:06', 90, '11:28'), warned]);
+    expect(r.options).toHaveLength(2);
   });
 
   it('never repeats a departure', () => {

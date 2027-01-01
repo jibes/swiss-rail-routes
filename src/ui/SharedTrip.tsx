@@ -12,6 +12,7 @@ import { plannedRows } from '../core/rows';
 import { TripFacts } from './TripFacts';
 import { TripLine } from './TripLine';
 import { longDate } from './format';
+import { sameTrains } from '../core/nights';
 import { autoName } from '../core/naming';
 import { go } from './useHash';
 import { Icon } from './icons';
@@ -155,15 +156,7 @@ export function SharedTrip({ hash }: { hash: string }) {
               className="primary wide"
               onClick={() => {
                 // The same shared trip saved before: open it (no second copy, no double alerts).
-                // Known by its first train and first station, as a trip over nights is kept split
-                // (review, 0.67.0: its legs then differed, and a second save made a copy).
-                const same = useTrips
-                  .getState()
-                  .trips.find(
-                    (x) =>
-                      x.chain?.dep === trip.chain.dep &&
-                      x.route.waypoints[0]?.stopRef === trip.route.waypoints[0]?.stopRef,
-                  );
+                const same = sameTrains(useTrips.getState().trips, trip);
                 if (same) return location.replace(`#/trip/${same.id}`);
                 add(trip);
                 useTrips.getState().splitNights(trip.id);

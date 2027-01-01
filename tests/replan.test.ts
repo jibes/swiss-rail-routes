@@ -58,6 +58,17 @@ const trip = newTrip(
 );
 
 describe('replanPoint', () => {
+  it('riding: past a stop the train does not serve (0.70.0)', () => {
+    const state = liveState(chain, at('08:15'));
+    const ride = state.rides[state.current]!;
+    const i = state.between!.i + 1;
+    const next = ride.stops[i]!;
+    ride.stops[i] = { ...next, cancelled: true };
+    const p = replanPoint(trip, state, at('08:15'))!;
+    expect(p.stop.name).toBe(ride.stops[i + 1]!.name);
+    expect(p.stop.name).not.toBe(next.name);
+  });
+
   it('riding: the next stop, the ride cut there', () => {
     const p = replanPoint(trip, liveState(chain, at('08:15')), at('08:15'))!;
     expect(p.stop.name).toBe('Zug');

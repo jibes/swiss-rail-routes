@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Leg, Tour, Waypoint } from '../src/core/model';
 import type { PlannedChain } from '../src/core/planner/plan';
-import { nightsOf, onwardFrom, splitAllNights, splitNights } from '../src/core/nights';
+import { nightsOf, onwardFrom, sameTrains, splitAllNights, splitNights } from '../src/core/nights';
 import { newTrip, type Trip } from '../src/core/trip';
+import { conn, ride } from './helpers/timetable';
 
 const w = (name: string, x: Partial<Waypoint> = {}): Waypoint => ({
   stopRef: `ch:1:sloid:${name}`,
@@ -181,5 +182,40 @@ describe('one trip per day of travel (0.64.0)', () => {
     const ws = [w('Zürich', { kind: 'start' }), w('Hamburg', { kind: 'end' })];
     const t = planned(ws, [['2026-12-27T19:00:00Z', '2026-12-28T07:00:00Z']]);
     expect(onwardFrom([t], BEFORE, 'new')?.date).toBe('2026-12-28');
+  });
+});
+
+describe('sameTrains', () => {
+  const one = (id: string, to: string, mid = '08:45') => {
+    const c = conn(
+      ride('IC 1', [
+        ['Zürich HB', '08:04'],
+        [to, mid],
+      ]),
+    );
+    return { id, chain: { connections: [c], dep: c.dep, arr: c.arr } } as unknown as Trip;
+  };
+  const back = (id: string) => {
+    const c = conn(
+      ride('IC 2', [
+        ['Luzern', '10:04'],
+        ['Zürich HB', '10:45'],
+      ]),
+    );
+    return { id, chain: { connections: [c], dep: c.dep, arr: c.arr } } as unknown as Trip;
+  };
+
+  it('a trip on the same first train is another trip (0.70.0: it was never saved)', () => {
+    expect(sameTrains([one('mine', 'Zug', '08:25')], one('theirs', 'Luzern'))).toBeUndefined();
+    expect(sameTrains([one('mine', 'Luzern')], one('theirs', 'Luzern'))?.id).toBe('mine');
+  });
+
+  it('one kept split at its nights is the same trip', () => {
+    const [a, b] = [one('x', 'Luzern'), back('x-2')];
+    const whole = {
+      chain: { connections: [...a.chain!.connections, ...b.chain!.connections] },
+    } as unknown as Trip;
+    expect(sameTrains([a, b], whole)?.id).toBe('x');
+    expect(sameTrains([a], whole)).toBeUndefined();
   });
 });

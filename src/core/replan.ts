@@ -88,7 +88,12 @@ export function replanPoint(
     };
   }
   const ride = state.rides[state.current]!;
-  const stop = state.phase === 'riding' ? ride.stops[(state.between?.i ?? 0) + 1]! : ride.stops[0]!;
+  // The next stop it serves (0.70.0: one cancelled was where the rest was planned from).
+  const i = (state.between?.i ?? 0) + 1;
+  const stop =
+    state.phase === 'riding'
+      ? (ride.stops.find((x, k) => k >= i && !x.cancelled) ?? ride.stops[i]!)
+      : ride.stops[0]!;
   const at = state.phase === 'riding' ? (stop.arr ?? now) : now;
   const c = chain[ride.leg]!;
   // Sections of the current connection up to the point.

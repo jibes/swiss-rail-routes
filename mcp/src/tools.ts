@@ -6,6 +6,7 @@ import { localParams, templateName, type GaData, type RouteTemplate } from '../.
 import attractionData from '../../src/data/attractions.json';
 import { encodeTripLink } from '../../src/core/export/tripLink';
 import type { Reservations } from '../../src/core/planner/plan';
+import { planEarlier } from '../../src/core/planner/options';
 import { plan, zurichLocal, type PlannedChain, type PlanResult } from '../../src/core/planner/plan';
 import type { Leg, Section, Tour } from '../../src/core/model';
 import { delayMin, UnknownJourneyError } from '../../src/core/ojp/journey';
@@ -20,7 +21,7 @@ import {
   type StopMode,
   type StopSearch,
 } from '../../src/core/stops';
-import { changesOf, newTrip, zurichTime } from '../../src/core/trip';
+import { changesOf, dayOf, newTrip, zurichTime } from '../../src/core/trip';
 import { isSupplement, NOTICE_TYPES, type Warning } from '../../src/core/warnings';
 import { translate, type Lang } from '../../src/i18n';
 import {
@@ -68,7 +69,8 @@ const PLANS_AT_ONCE = 4;
 const KEEP_PLAN_MS = 15 * 60_000;
 const KEEP_PLANS = 50;
 const WAIT_MS = 45_000;
-const EARLIER_BY_MS = 120 * 60_000;
+/** Options `more_options` answers with at most. */
+const MORE_MAX = 3;
 
 const KINDS: [string, StopMode[]][] = [
   ['train', ['TRAIN', 'RACK_RAILWAY']],
@@ -215,26 +217,39 @@ export function createTools(deps: ToolDeps) {
   const jobs = new Map<string, Job>();
 
   /** One plan per request: asked again with the same arguments, the same plan. */
-  const planJob = (key: string, make: () => { tour: Tour; reservations?: Reservations }): Job => {
+  const planJob = (
+    key: string,
+    make: () => {
+      tour: Tour;
+      reservations?: Reservations;
+      /** Only the connections before this time (ms). */
+      before?: number;
+    },
+  ): Job => {
     const t = now();
     for (const [k, j] of jobs) if (!j.running && j.at < t - KEEP_PLAN_MS) jobs.delete(k);
     const known = jobs.get(key);
     if (known) return known;
     if ([...jobs.values()].filter((j) => j.running).length >= PLANS_AT_ONCE)
       throw new BusyError(30);
-    const { tour, reservations } = make();
-    const job: Job = {
-      at: t,
-      tour,
-      running: true,
-      done: plan(tour, {
+    const { tour, reservations, before } = make();
+    const ask = (x: Tour) =>
+      plan(x, {
         fetchTrips: (q) => timetable.trips(q),
         templates,
         ga,
         stop,
         place,
         reservations,
-      }),
+      });
+    const job: Job = {
+      at: t,
+      tour,
+      running: true,
+      done:
+        before === undefined
+          ? ask(tour)
+          : planEarlier(tour, before, tour.date === dayOf(t) ? t : -Infinity, ask),
     };
     jobs.set(key, job);
     job.done.then(
@@ -562,10 +577,10 @@ export function createTools(deps: ToolDeps) {
       const key = JSON.stringify(['more', route, direction, from, reservations]);
       const job = planJob(key, () => {
         const tour = buildRoute(route, { index, templates, now: now() });
-        const start = zurichLocal(
-          (direction === 'earlier' ? -EARLIER_BY_MS : 60_000) + zurichTime(tour.date, from),
-        );
-        // Before today's date, or before now: from the earliest that can still be caught.
+        const at = zurichTime(tour.date, from);
+        if (direction === 'earlier') return { tour, reservations, before: at };
+        const start = zurichLocal(at + 60_000);
+        // Past midnight: from the day's start (nothing later is then found).
         const when = start.slice(0, 10) === tour.date ? start.slice(11, 16) : '00:00';
         return {
           tour: buildRoute(
@@ -585,7 +600,9 @@ export function createTools(deps: ToolDeps) {
         .filter((c) =>
           direction === 'earlier' ? Date.parse(c.dep) < edge : Date.parse(c.dep) > edge,
         )
-        .sort((a, b) => Date.parse(a.dep) - Date.parse(b.dep));
+        .sort((a, b) => Date.parse(a.dep) - Date.parse(b.dep))
+        // The ones next to `from`, as many as a plan gives.
+        .slice(...(direction === 'earlier' ? [-MORE_MAX] : [0, MORE_MAX]));
       // Nothing earlier: say why (round 3, 6 Nov 2026: an empty list from 00:30 said nothing).
       if (!fresh.length && direction === 'earlier')
         return {

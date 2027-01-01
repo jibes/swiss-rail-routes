@@ -5,6 +5,7 @@
 // of the timetable, so nothing is lost or planned again.
 import type { Leg, Tour, Waypoint } from './model';
 import { zurichLocal } from './planner/plan';
+import { stopKey } from './stops';
 import { dayOf, departure, isOver, type Trip } from './trip';
 
 /**
@@ -162,4 +163,29 @@ export function onwardFrom(
     date: d.toISOString().slice(0, 10),
     trip: last,
   };
+}
+
+/** The trains of a trip, as one line: when and where each is boarded and left. */
+const trainsOf = (t: Pick<Trip, 'chain'>) =>
+  (t.chain?.connections ?? [])
+    .flatMap((c) => c.sections)
+    .filter((s) => s.mode !== 'walk')
+    .map((s) =>
+      [s.from, s.to].map((e) => `${stopKey(e.stopRef)}@${Date.parse(e.dep ?? e.arr ?? '')}`).join(),
+    );
+
+/**
+ * The trip of the list with the very trains of `t`, a trip kept split at its nights read whole
+ * (0.70.0: known by its first departure alone, a friend's trip on the same first train opened
+ * yours and was never saved).
+ */
+export function sameTrains(trips: Trip[], t: Pick<Trip, 'chain'>): Trip | undefined {
+  const want = trainsOf(t).join('|');
+  const byId = new Map(trips.map((x) => [x.id, x]));
+  return trips.find((x) => {
+    const all = trainsOf(x);
+    if (!all.length) return false;
+    for (let n = 2; byId.has(`${x.id}-${n}`); n++) all.push(...trainsOf(byId.get(`${x.id}-${n}`)!));
+    return all.join('|') === want;
+  });
 }
