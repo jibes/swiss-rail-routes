@@ -3,7 +3,7 @@
 // notes were dropped for good).
 import { describe, expect, it } from 'vitest';
 import type { TripQuery } from '../src/core/ojp/request';
-import { movedTrains, refreshChain } from '../src/core/refresh';
+import { movedTrains, recheckDue, refreshChain } from '../src/core/refresh';
 import { newTrip } from '../src/core/trip';
 import type { Warning } from '../src/core/warnings';
 import { addWaypoint, newTour } from './helpers/edit';
@@ -64,5 +64,30 @@ describe('a trip reloaded', () => {
     const types = r.chain.warnings.map((w) => `${w.type}@${w.legIndex}`);
     expect(types).toContain('tight-transfer@0');
     expect(types).toContain('sparse@1');
+  });
+});
+
+describe('asked again by itself (0.71.0)', () => {
+  const c = conn(
+    ride('IC 8', [
+      ['Zürich HB', '08:02'],
+      ['Bern', '08:58'],
+    ]),
+  );
+  const planned = (at: number) =>
+    newTrip(
+      't',
+      { ...newTour('t', DATE), name: '' },
+      [],
+      { connections: [c], warnings: [], score: 0, dep: c.dep, arr: c.arr },
+      new Date(at),
+    );
+  const H = 3_600_000;
+  const dep = Date.parse(c.dep);
+  it('when it leaves within three days and its timetable is over 12 h old', () => {
+    expect(recheckDue(planned(dep - 90 * H), dep - 24 * H)).toBe(true);
+    expect(recheckDue(planned(dep - 90 * H), dep - 80 * H)).toBe(false);
+    expect(recheckDue(planned(dep - 30 * H), dep - 24 * H)).toBe(false);
+    expect(recheckDue(planned(dep - 90 * H), dep + H)).toBe(false);
   });
 });

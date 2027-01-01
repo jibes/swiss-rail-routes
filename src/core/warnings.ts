@@ -463,6 +463,10 @@ const hhmm = (t: number) =>
  * before notices were graded.
  */
 /** Warnings that carry the operator's own message, opened on a tap. */
+/** Whether a ride's train is no longer in the timetable (`refresh.ts`). */
+export const isGone = (warnings: Warning[], leg: number, section: number) =>
+  warnings.some((w) => w.type === 'train-gone' && w.legIndex === leg && w.sectionIndex === section);
+
 export const NOTICE_TYPES: ReadonlySet<Warning['type']> = new Set([
   'disruption',
   'disruption-away',

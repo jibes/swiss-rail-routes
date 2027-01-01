@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Tour } from '../src/core/model';
-import { movedBy } from '../src/core/when';
+import { movedBy, timeOfChoice } from '../src/core/when';
 import { acceptDate, acceptTime, earliestDay, PAST_DAYS, timeOnDate } from '../src/core/when';
 
 const today = '2026-11-02';
@@ -67,5 +67,15 @@ describe('movedBy', () => {
       anchor: { departAt: '00:00' },
     });
     expect(movedBy(route({ arriveBy: '18:00' }), 60).anchor).toEqual({ arriveBy: '19:00' });
+  });
+});
+
+describe('a connection chosen', () => {
+  const r = (anchor: Tour['anchor']) => ({ date: '2026-11-07', anchor }) as Tour;
+  const c = { dep: '2026-11-07T08:02:00Z', arr: '2026-11-07T10:00:00Z' }; // 09:02–11:00
+  it('its time is the one it leaves at; to arrive by stays so while in time (0.71.0)', () => {
+    expect(timeOfChoice(r({ departAt: '08:00' }), c)).toEqual({ departAt: '09:02' });
+    expect(timeOfChoice(r({ arriveBy: '11:30' }), c)).toEqual({ arriveBy: '11:30' });
+    expect(timeOfChoice(r({ arriveBy: '10:30' }), c)).toEqual({ departAt: '09:02' });
   });
 });

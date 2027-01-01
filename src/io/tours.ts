@@ -90,3 +90,10 @@ export function saveOptions(
     return next;
   }).catch(() => undefined);
 }
+
+/** Forgets a trip's plan and the options loaded for it. */
+export async function forgetPlan(id: string): Promise<void> {
+  const without = <T>(all: Record<string, T> = {}) =>
+    Object.fromEntries(Object.entries(all).filter(([k]) => k !== id));
+  await Promise.all([update(PLANS, without), update(OPTIONS, without)]).catch(() => undefined);
+}

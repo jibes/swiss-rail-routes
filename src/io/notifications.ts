@@ -9,6 +9,7 @@ import { translate, type Lang } from '../i18n';
 import { isNative } from '../native';
 import { stopSearch } from './stops';
 import { stopKey } from '../core/stops';
+import { platformKey } from '../core/say';
 import { log } from './log';
 import { usePrefs } from '../store';
 import { useTrips } from '../trips';
@@ -25,7 +26,7 @@ function text(n: Notice, lang: Lang) {
       body:
         t('nDepartBody', {
           from: p.from ?? '',
-          platform: p.platform ? ` · ${t('platform', { p: p.platform })}` : '',
+          platform: p.platform ? ` · ${t(platformKey(p.mode), { p: p.platform })}` : '',
         }) + (p.off ? ` · ${t('nowAlight', { stop: p.off })}` : ''),
     };
   if (n.kind === 'exit') return { title: t('nExitTitle', p), body: t('nExitBody', p) };

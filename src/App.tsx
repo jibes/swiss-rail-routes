@@ -10,6 +10,7 @@ import { ErrorBoundary } from './ui/ErrorBoundary';
 import { watchBack } from './io/back';
 import { log } from './io/log';
 import { watchAutoPlan } from './io/autoplan';
+import { watchRecheck } from './io/recheck';
 import { useSync, watchSync } from './io/sync';
 import { liveTrip } from './core/trip';
 import { migratePastTrips } from './io/migratePast';
@@ -157,6 +158,8 @@ export function App() {
   useEffect(() => watchBack(), []);
   // Trips without a timetable (changed elsewhere, left before planning) are planned meanwhile.
   useEffect(() => (loaded && tripsLoaded ? watchAutoPlan() : undefined), [loaded, tripsLoaded]);
+  // Trips leaving soon with an old timetable are asked again (0.71.0: each only once opened).
+  useEffect(() => (tripsLoaded ? watchRecheck() : undefined), [tripsLoaded]);
   // Sync once both lists are loaded; then on return to the app and after changes.
   useEffect(() => (loaded && tripsLoaded ? watchSync() : undefined), [loaded, tripsLoaded]);
   // Android smoke test (scripts/android-smoke.sh) waits for this line in the system log.

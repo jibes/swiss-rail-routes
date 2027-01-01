@@ -24,6 +24,7 @@ import {
   atTime,
   earliestDay,
   movedBy,
+  timeOfChoice,
   timeOnDate,
 } from '../core/when';
 import { usePrefs, useT } from '../store';
@@ -31,7 +32,7 @@ import { lineName } from './TemplatePicker';
 import { useTrips } from '../trips';
 import { AddSheet, entriesFor, type Picked } from './AddSheet';
 import { PullReload, saidOf, useReload } from './PullReload';
-import { longDate, nextFive, shiftHm, shortDate, zurichHm } from './format';
+import { hhmm, longDate, nextFive, shiftHm, shortDate, zurichHm } from './format';
 import { Icon } from './icons';
 import { TripLine } from './TripLine';
 import { forgetRefocus } from './StationPanel';
@@ -55,7 +56,7 @@ import { staysOnDay } from '../core/stay';
 import { onwardFrom } from '../core/nights';
 import { restDraft, useRestDrafts } from './restDraft';
 import { useRest } from './useRest';
-import { reloadInto, useRecheck } from './useRecheck';
+import { planAgain, reloadInto, useMovedTrains } from '../io/recheck';
 
 /** The entries a pick adds. */
 
@@ -157,7 +158,9 @@ export function TripScreen({ id }: { id: string }) {
     if (!trip || !isPlanned(trip)) return null;
     return saidOf(await reloadInto(trip), trip.route.date < dayOf(Date.now()));
   });
-  const moved = useRecheck(trip);
+  const moved = useMovedTrains(trip)
+    .map((m) => `${m.line} ${m.at} ${hhmm(m.was)} → ${hhmm(m.now)}`)
+    .join(', ');
   const [renaming, setRenaming] = useState(false);
   // Escape and Android's Back close what is open on top first.
   const closeSheet = useCallback(() => setSheet(null), []);
@@ -391,7 +394,7 @@ export function TripScreen({ id }: { id: string }) {
               update(id, (x) =>
                 compactTrip({
                   ...x,
-                  route: { ...x.route, anchor: { departAt: zurichHm(Date.parse(c.dep)) } },
+                  route: { ...x.route, anchor: timeOfChoice(x.route, c) },
                   chain: c,
                   legs,
                   compact: undefined,
@@ -673,6 +676,7 @@ export function TripScreen({ id }: { id: string }) {
                       addAfter: (k) => setSheet({ after: k }),
                       add: () => setSheet({ after: entries.length - 1 }),
                       later: () => change((r) => movedBy(r, 60)),
+                      ...(ahead ? {} : { again: () => void planAgain(trip) }),
                     }),
                   }
             }

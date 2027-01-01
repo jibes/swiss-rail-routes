@@ -235,7 +235,7 @@ test('a platform changed on the day shows on the line', async ({ page }) => {
   await expect(moved).toBeVisible();
   await expect(moved.locator('s')).toHaveText('Pl. 2A');
   await expect(moved.locator('b')).toHaveText('Pl. 3');
-  await expect(moved.locator('.sr-only')).toHaveText('Platform changed: now 3, was 2A');
+  await expect(moved.locator('.sr-only')).toHaveText('Changed: now Pl. 3, was Pl. 2A');
 });
 
 test('a delay is the timetable time and how late, never the expected time again', async ({

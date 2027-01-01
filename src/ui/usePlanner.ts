@@ -32,7 +32,13 @@ export function usePlanner(trip: Trip | undefined) {
   const reservations = 'avoid';
   // The status with the route it is about: after an edit an old error or "done" never shows
   // for the new route (it is planning until said otherwise).
-  const [st, setSt] = useState<{ json: string; status: PlanStatus; detail: string }>({
+  const [st, setSt] = useState<{
+    json: string;
+    status: PlanStatus;
+    detail: string;
+    /** Said of a trip that had its timetable: nothing about planning it again. */
+    had?: boolean;
+  }>({
     json: '',
     status: 'idle',
     detail: '',
@@ -64,13 +70,13 @@ export function usePlanner(trip: Trip | undefined) {
         ) {
           log('planner.cached', { trip: id, at: saved.at });
           setResult(saved.result, json);
-          setSt({ json, status: 'done', detail: '' });
+          setSt({ json, status: 'done', detail: '', had: planned });
           if (!planned) keep(saved.result);
           return;
         }
         if (planned) {
           // A timetable from before plans were kept with the trip: keep it, nothing to ask.
-          setSt({ json, status: 'done', detail: '' });
+          setSt({ json, status: 'done', detail: '', had: true });
           return;
         }
         setSt({ json, status: 'planning', detail: '' });
@@ -114,7 +120,11 @@ export function usePlanner(trip: Trip | undefined) {
 
   const result = planned_?.json === json ? planned_.result : null;
 
-  const status: PlanStatus = !needs ? 'idle' : st.json === json ? st.status : 'planning';
+  const status: PlanStatus = !needs
+    ? 'idle'
+    : st.json === json && !(st.had && !planned)
+      ? st.status
+      : 'planning';
   return {
     status,
     result: needs ? result : null,

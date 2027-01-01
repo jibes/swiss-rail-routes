@@ -16,7 +16,7 @@ import {
 import type { TripQuery } from './ojp/request';
 import { badge } from './say';
 import { stopKey } from './stops';
-import type { PlannedTrip, Trip } from './trip';
+import { isPlanned, type PlannedTrip, type Trip } from './trip';
 import { warningsFor, type Warning } from './warnings';
 
 export interface RefreshDeps {
@@ -88,6 +88,20 @@ export function movedTrains(before: Connection[], after: Connection[]) {
         return [{ line: badge(n), at: n.to.name, was: s.to.arr!, now: n.to.arr! }];
       return [];
     }),
+  );
+}
+
+const RECHECK_DAYS = 3;
+const RECHECK_AFTER_H = 12;
+
+/** Whether a trip is asked again by itself: it leaves soon and its timetable is old. */
+export function recheckDue(t: Trip, now: number): t is PlannedTrip {
+  if (!isPlanned(t)) return false;
+  const ahead = Date.parse(t.chain.dep) - now;
+  return (
+    ahead > 0 &&
+    ahead < RECHECK_DAYS * 86_400_000 &&
+    now - Date.parse(t.savedAt) > RECHECK_AFTER_H * 3_600_000
   );
 }
 
@@ -176,6 +190,8 @@ export async function refreshChain(trip: PlannedTrip, deps: RefreshDeps): Promis
   ];
   // Gone is said for a train of today or later, by its own day (third audit: a trip of several
   // days begun yesterday never said a train missing from today's answer).
+  // In the trip's order, not that of the answers.
+  missing.sort((a, b) => a.ci - b.ci || a.si - b.si);
   for (const { s, ci, si } of missing)
     if (
       (s.from.dep ? zurichLocal(Date.parse(s.from.dep)).slice(0, 10) : trip.route.date) >=

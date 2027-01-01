@@ -30,9 +30,9 @@ export function stayLabel(
     const day = (r.arr && zurichLocal(Date.parse(r.arr)).slice(0, 10)) || until.day;
     const date = until.at.slice(0, 10);
     const time = until.at.slice(11, 16);
-    return t('stayTill', {
-      when: date === day ? time : `${shortDate(date, until.lang)} ${time}`,
-    });
+    return date === day
+      ? t('stayTill', { when: time })
+      : t('stayTillDay', { when: `${shortDate(date, until.lang)} ${time}` });
   }
   // The time really there when the next train leaves well after the stay asked for, said alone
   // (review, 0.66.0: "60 min stay · 1h45 here" was two lengths for one stay; the panel has the

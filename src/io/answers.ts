@@ -29,6 +29,17 @@ export async function tidyAnswers(now = Date.now()): Promise<void> {
   }
 }
 
+/** Forgets the answers of a day: its timetable is known to be another now. */
+export async function forgetDay(day: string): Promise<void> {
+  try {
+    const all = await entries<string, KeptAnswer>(db());
+    const drop = all.filter(([, a]) => a.day === day).map(([k]) => k);
+    if (drop.length) await delMany(drop, db());
+  } catch (e) {
+    log('answers.forget.fail', { e });
+  }
+}
+
 /** `fetchTrips`, answered from the device when it asked the same not long ago. */
 export async function cachedTrips(q: TripQuery, signal?: AbortSignal): Promise<Connection[]> {
   const key = answerKey(q);

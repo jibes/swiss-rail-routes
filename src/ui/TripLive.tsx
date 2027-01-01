@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { platformKey } from '../core/say';
 import { held, onTime, type LiveState, type Risk } from '../core/live';
 import type { Section } from '../core/model';
 import { towards } from '../core/rows';
@@ -84,13 +85,13 @@ function NextStep({
             {next.kind === 'board'
               ? [
                   t('toward', { to: towards(ride.s) ?? ride.s.to.name }),
-                  next.stop.platform && t('platform', { p: next.stop.platform }),
+                  next.stop.platform && t(platformKey(ride.s.mode), { p: next.stop.platform }),
                   // The train goes further than you: where you get off (0.69.0).
                   towards(ride.s) && t('nowAlight', { stop: ride.s.to.name }),
                 ]
                   .filter(Boolean)
                   .join(' · ')
-              : t('platform', { p: next.stop.platform! })}
+              : t(platformKey(ride.s.mode), { p: next.stop.platform! })}
           </span>
         </p>
       )}

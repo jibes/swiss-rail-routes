@@ -12,6 +12,7 @@ import { runsOn } from './planner/connection';
 import { directionOn, flipSide } from './seat';
 import { dayAt, sunset } from './sun';
 import type { PlannedTrip as Trip } from './trip';
+import { isGone } from './warnings';
 
 export const BEFORE_DEPARTURE_MIN = 10;
 export const BEFORE_EXIT_MIN = 5;
@@ -117,7 +118,8 @@ export function noticesFor(
     const board = r.stops[0]!;
     const exit = r.stops.at(-1)!;
     const line = badge(r.s);
-    const gone = r.cancelled || board.cancelled;
+    // Cancelled, not stopping here, or no longer in the timetable (0.71.0).
+    const gone = r.cancelled || board.cancelled || isGone(trip.chain.warnings, r.leg, r.section);
     if (board.dep && !gone && !through(rides[i - 1], r))
       push('depart', board.dep - BEFORE_DEPARTURE_MIN * 60_000, {
         line,
@@ -126,6 +128,7 @@ export function noticesFor(
         off: towards(r.s) ? r.s.to.name : '',
         time: late(board.dep, board.depPlan),
         platform: board.platform ?? '',
+        mode: r.s.mode,
         from: board.name,
       });
     // A ride too short for it: told before you board, it would be one notice too many (0.68.1).

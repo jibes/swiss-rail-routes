@@ -1,5 +1,7 @@
 // When a trip leaves: what the date and time fields accept (SPEC §3a).
 import type { Tour } from './model';
+import { zurichDateTime } from './ojp/request';
+import { zurichLocal } from './planner/plan';
 import { staysOnDay } from './stay';
 
 /** A route's time: to leave from, or (older trips and links) to arrive by. */
@@ -11,6 +13,18 @@ export const atTime = (r: Tour, hm: string): Tour => ({
   ...r,
   anchor: 'arriveBy' in r.anchor ? { arriveBy: hm } : { departAt: hm },
 });
+
+/**
+ * A route's time once a connection is chosen: when it leaves. One to arrive by stays so while the
+ * connection arrives by then (0.71.0: choosing one made it a time to leave from).
+ */
+export function timeOfChoice(r: Tour, c: { dep: string; arr: string }): Tour['anchor'] {
+  if ('arriveBy' in r.anchor) {
+    const by = Date.parse(zurichDateTime(`${r.date}T${r.anchor.arriveBy}`));
+    if (Date.parse(c.arr) <= by) return r.anchor;
+  }
+  return { departAt: zurichLocal(Date.parse(c.dep)).slice(11, 16) };
+}
 
 /** A day moved by `n` days. */
 export function addDays(date: string, n: number): string {

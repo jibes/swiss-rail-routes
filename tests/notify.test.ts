@@ -219,6 +219,17 @@ describe('with what the trains report (0.68.0)', () => {
     expect(gone.filter((n) => n.kind !== 'highlight')).toEqual([]);
   });
 
+  it('a train no longer in the timetable: none to leave or get off (0.71.0)', () => {
+    const w = { type: 'train-gone', severity: 'error', legIndex: 0, sectionIndex: 0 };
+    const off = {
+      ...trip,
+      chain: { ...trip.chain, warnings: [w] as unknown as typeof trip.chain.warnings },
+    };
+    const was = noticesFor(trip, at('08:00'), templates, stop).filter((n) => n.kind === 'depart');
+    const now = noticesFor(off, at('08:00'), templates, stop).filter((n) => n.kind === 'depart');
+    expect(was.length - now.length).toBe(1);
+  });
+
   it('one given is not given again for a minute or two, but for a real delay', () => {
     const last = new Map<string, number>();
     const given = (s: ReturnType<typeof late>, now: string) =>

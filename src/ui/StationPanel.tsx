@@ -19,6 +19,8 @@ export interface LineActions {
   add: () => void;
   /** An hour later (a station not reached may be at another time). */
   later: () => void;
+  /** Plan again: a train of the trip is gone. Absent under way (the options are there). */
+  again?: () => void;
   /** The nearest station that works in place of entry `k` (a tap on a station missed). */
   /** A station the plan chose made yours, after entry `k`: a via; with a stay; or adding on. */
   /** A station the plan chose, kept: one of yours after entry `k`. */

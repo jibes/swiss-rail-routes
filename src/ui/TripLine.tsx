@@ -94,6 +94,8 @@ export function TripLine({
     const tp: RouteTemplate | undefined = TEMPLATES.find((x) => x.id === id);
     return tp ? templateName(tp, lang) : '';
   };
+  // Offered once, at the first train gone.
+  const firstGone = warnings.find((w) => w.type === 'train-gone');
   const warnsFor = (leg: number, section: number, first: boolean) =>
     warnings.filter(
       (w) =>
@@ -558,7 +560,7 @@ export function TripLine({
                       const detail =
                         NOTICE_TYPES.has(w.type) && s.notices?.length ? s.notices : null;
                       const wid = `${id}-${j}`;
-                      return detail ? (
+                      const note = detail ? (
                         <span key={j} className="warn-wrap">
                           <button
                             type="button"
@@ -600,6 +602,17 @@ export function TripLine({
                         >
                           <span className="w-text">{text}</span>
                         </button>
+                      );
+                      // Its train gone: another is one tap away (0.71.0).
+                      return w === firstGone && act?.again ? (
+                        <span key={j} className="warn-wrap">
+                          {note}
+                          <button type="button" className="text-button again" onClick={act.again}>
+                            {t('planAgain')}
+                          </button>
+                        </span>
+                      ) : (
+                        note
                       );
                     }
                   })}

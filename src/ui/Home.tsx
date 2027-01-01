@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { expectedArrival, held, liveState, onTime } from '../core/live';
 import { autoName } from '../core/naming';
+import { platformKey } from '../core/say';
+import { isGone, type Warning } from '../core/warnings';
 import { stopKey } from '../core/stops';
 import { dayOf, isPlanned, newTrip, sortTrips, type Trip } from '../core/trip';
 import { newTour } from '../core/edit';
@@ -43,6 +45,7 @@ function Card({
   const fmt = (o: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat(lang, { ...o, timeZone: 'UTC' }).format(d);
   const c = trip.chain;
+  const gone = live || past ? undefined : goneIn(c?.warnings, t);
   return (
     <li>
       <a
@@ -65,19 +68,29 @@ function Card({
             <span className="sr-only">
               {fmt({ weekday: 'long', day: 'numeric', month: 'long' })} ·{' '}
             </span>
-            {next
-              ? next
-              : c
-                ? `${hhmm(c.dep)} – ${hhmm(c.arr)} · ${duration(minutesBetween(c.dep, c.arr))}`
-                : trip.route.waypoints.length > 1
-                  ? t(past ? 'notPlannedPast' : 'notPlanned')
-                  : t('addStations')}
+            {gone ? (
+              <span className="red-text">{gone}</span>
+            ) : next ? (
+              next
+            ) : c ? (
+              `${hhmm(c.dep)} – ${hhmm(c.arr)} · ${duration(minutesBetween(c.dep, c.arr))}`
+            ) : trip.route.waypoints.length > 1 ? (
+              t(past ? 'notPlannedPast' : 'notPlanned')
+            ) : (
+              t('addStations')
+            )}
           </span>
         </span>
       </a>
     </li>
   );
 }
+
+/** A train no longer in the timetable, said on the card too (0.71.0: only on the trip's line). */
+const goneIn = (warnings: Warning[] | undefined, t: ReturnType<typeof useT>) => {
+  const w = warnings?.find((x) => x.type === 'train-gone');
+  return w && t(w.key, w.params);
+};
 
 /** A trip under way's next step, the time first: boarding (train, time, platform) or getting off. */
 function nextStep(
@@ -94,9 +107,14 @@ function nextStep(
   const at = `${hhmm(onTime(n))}${n.delayMin > 0 ? ` +${n.delayMin}` : ''}`;
   // As the trip's card says it (review, 0.65.0: the list still said the train gone).
   const stuck = held(s, now);
+  const gone = goneIn(
+    x.chain.warnings.filter((w) => isGone([w], ride.leg, ride.section)),
+    t,
+  );
+  if (gone && n.kind === 'board') return gone;
   if (stuck) return `${at} · ${heldText(stuck, ride.s, t)}`;
   return n.kind === 'board'
-    ? `${at} · ${badge(ride.s)}${n.stop.platform ? ` · ${t('platform', { p: n.stop.platform })}` : ''}`
+    ? `${at} · ${badge(ride.s)}${n.stop.platform ? ` · ${t(platformKey(ride.s.mode), { p: n.stop.platform })}` : ''}`
     : `${at} · ${t('nowAlight', { stop: n.stop.name })}`;
 }
 

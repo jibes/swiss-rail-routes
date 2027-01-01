@@ -8,6 +8,9 @@ export const badge = (s: Pick<Section, 'line' | 'category' | 'number'>) =>
     ? s.line
     : [s.category, s.line ?? s.number].filter(Boolean).join(' ');
 
+/** Where a ride is boarded or left: a platform, or a bus's stand (0.71.0). */
+export const platformKey = (mode?: string) => (mode === 'bus' ? 'stand' : 'platform');
+
 /** "45 min", from an hour "1h45". */
 export const duration = (min: number) =>
   min < 60 ? `${min} min` : `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}`;

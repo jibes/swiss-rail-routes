@@ -3,6 +3,7 @@
 // moved shows the planned one struck, as before on the ride.
 import { platformAt } from '../core/live';
 import type { RideRow } from '../core/rows';
+import { platformKey } from '../core/say';
 import { useT } from '../store';
 import { rideOf, type LiveCtx } from './lineLive';
 
@@ -23,13 +24,13 @@ export function StationPlatform({
       ? platformAt(ride.section.to, report?.at(-1))
       : platformAt(ride.section.from, report?.[0]);
   if (!at.now) return null;
-  const pl = (p: string) => t('platform', { p });
+  const pl = (p: string) => t(platformKey(ride.section.mode), { p });
   if (at.moved)
     return (
       <span className="pl-at moved">
         <s aria-hidden="true">{pl(at.moved.was)}</s> <b aria-hidden="true">{pl(at.moved.now)}</b>
         <span className="sr-only">
-          {t('platformChanged', { was: at.moved.was, p: at.moved.now })}
+          {t('platformChanged', { was: pl(at.moved.was), p: pl(at.moved.now) })}
         </span>
       </span>
     );
