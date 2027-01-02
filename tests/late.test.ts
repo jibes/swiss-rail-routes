@@ -8,8 +8,8 @@ import { journeysToWatch, liveState } from '../src/core/live';
 import { arrivesAt, leavesAt } from '../src/core/planner/options';
 import { plan, zurichLocal } from '../src/core/planner/plan';
 import { lateNext, quickerThan } from '../src/core/quicker';
-import { remainingRoute, replanPoint, withRest } from '../src/core/replan';
-import { isPlanned, newTrip, type PlannedTrip } from '../src/core/trip';
+import { remainingRoute, replanPoint, restChain, restLegs, withRest } from '../src/core/replan';
+import { isPlanned, mended, newTrip, type PlannedTrip } from '../src/core/trip';
 import { newTour } from './helpers/edit';
 import { conn, DATE, deps, ref, ride } from './helpers/timetable';
 
@@ -157,6 +157,47 @@ describe('under way, the next train very late', () => {
     const x = await look(trip, at('19:10'));
     const found = { ...x.found, relaxed: [{ legIndex: 0, rule: 'mustPass' as const }] };
     expect(offer({ ...x, found })).toBeUndefined();
+  });
+
+  it('another train taken, then the late one again: every connection keeps its leg (0.72.1)', async () => {
+    const trip = await tripWith(evening[0]!);
+    const now = at('20:02');
+    const state = liveState(trip.chain.connections, now);
+    expect(state.phase).toBe('waiting');
+    const point = replanPoint(trip, state, now)!;
+    // The strip's own entry for the train planned, as `useRest` makes it.
+    const mine = restChain(trip, state, point, now)!;
+    const legs = restLegs(trip, point, mine);
+    expect(legs.map((l) => [l.index, l.from.name, l.to.name])).toEqual([
+      [0, 'Basel SBB', 'Zürich HB'],
+    ]);
+    const found = await plan(remainingRoute(trip, point), deps(evening).deps);
+    const ic = found.options!.find((c) => hm(c.dep) === '20:07')!;
+    const opened = { state, now };
+    const other = withRest(trip, { point, opened }, found.legs!, ic, new Date(now));
+    if (!isPlanned(other)) throw new Error('not planned');
+    const then = liveState(other.chain.connections, now);
+    const change = { point: replanPoint(other, then, now)!, opened: { state: then, now } };
+    const back = withRest(other, change, legs, mine, new Date(now));
+    expect(back.chain!.connections.map((c) => hm(c.dep))).toEqual(['18:30', '19:33']);
+    expect(back.legs).toHaveLength(2);
+    expect(back.route.waypoints.map((x) => x.name)).toEqual(['Olten', 'Basel SBB', 'Zürich HB']);
+    // Without its legs it is not taken.
+    expect(withRest(other, change, [], mine, new Date(now))).toBe(other);
+
+    // One saved so before: nothing crashes on it, and it comes back as it was.
+    const broken = {
+      ...back,
+      legs: back.legs!.slice(0, 1),
+      route: { ...back.route, waypoints: back.route.waypoints.slice(0, 2) },
+    } as PlannedTrip;
+    const live = liveState(broken.chain.connections, now);
+    expect(replanPoint(broken, live, now)).toBeNull();
+    const [whole] = mended([broken]);
+    expect(whole!.chain!.connections.map((c) => hm(c.dep))).toEqual(['18:30', '20:07']);
+    expect(whole!.route.waypoints.at(-1)!.name).toBe('Zürich HB');
+    const fine = [trip];
+    expect(mended(fine)).toBe(fine);
   });
 
   it('the late train is asked about from its timetable time on, not only near the new one', async () => {

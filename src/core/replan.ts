@@ -77,6 +77,8 @@ export function replanPoint(
   pos?: StopPosition,
 ): ReplanPoint | null {
   if (state.phase === 'done' || !state.rides.length) return null;
+  // A timetable longer than the trip's legs (saved by 0.68.0–0.72.0): nothing to go on from.
+  if (!trip.legs[state.rides[state.current]!.leg]) return null;
   const chain = trip.chain.connections;
   if (state.phase === 'before') {
     const first = state.rides[0]!.stops[0]!;
@@ -176,6 +178,28 @@ export function restChain(
     dep: connections[0]!.dep,
     arr: connections.at(-1)!.arr,
   };
+}
+
+/**
+ * The legs of `restChain`, one per connection (0.72.1, reported: the strip's own entry had none,
+ * and going back to it saved a trip without its last stretch, which crashed the screen).
+ */
+export function restLegs(trip: Trip, point: ReplanPoint, chain: PlannedChain): Leg[] {
+  const legs = trip.legs.slice(trip.legs.length - chain.connections.length);
+  return legs.map((l, index) => {
+    // A later leg whole; the one you are on from where you are, without the stations passed.
+    if (trip.legs.indexOf(l) !== point.leg) return { ...l, index };
+    const cut = point.keep[point.leg]?.sections ?? [];
+    const passed = new Set(
+      cut.flatMap((s) => [s.from, ...s.intermediate, s.to].map((x) => stopKey(x.stopRef))),
+    );
+    return {
+      ...l,
+      index,
+      from: { ...point.stop, kind: 'start', dwellMin: 0 },
+      vias: l.vias.filter((w) => !passed.has(stopKey(w.stopRef))),
+    };
+  });
 }
 
 /** The rest of the route from the point: unpassed vias and stops of its leg, then the later legs. */
@@ -348,6 +372,8 @@ export function withRest(
   now: Date,
   pos?: StopPosition,
 ): Trip {
+  // Every connection has its leg, or the trip would lose its stations.
+  if (legs.length !== chain.connections.length) return trip;
   const point = replanPoint(trip, d.opened.state, d.opened.now, pos) ?? d.point;
   return revise(trip, mergeReplan(trip, point, legs, chain), now);
 }

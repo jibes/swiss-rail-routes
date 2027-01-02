@@ -25,13 +25,14 @@ export function recordedAnswer(body: string): string | null {
 }
 
 /** A tour's recorded answer by its start and time (its index.json), for a question near it. */
-export function recordedFor(tour: string, q: { from: string; time: string }): string {
+export function recordedFor(tour: string, q: { from: string; to?: string; time: string }): string {
   const index = JSON.parse(readFileSync(`${DIR}/${tour}/index.json`, 'utf8')) as Record<
     string,
-    { from: string; time: string }
+    { from: string; to: string; time: string }
   >;
   const key = Object.keys(index).find(
-    (k) => index[k]!.from === q.from && index[k]!.time === q.time,
+    (k) =>
+      index[k]!.from === q.from && index[k]!.time === q.time && (!q.to || index[k]!.to === q.to),
   );
   return gunzipSync(readFileSync(`${DIR}/${tour}/${key}.xml.gz`)).toString('utf8');
 }

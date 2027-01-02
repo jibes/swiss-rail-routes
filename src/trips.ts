@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import type { Tour } from './core/model';
 import { splitAllNights } from './core/nights';
 import { staysOfOld } from './core/stay';
-import { withoutTimetable, type Trip } from './core/trip';
+import { mended, withoutTimetable, type Trip } from './core/trip';
 import { log } from './io/log';
 import { tripsList } from './io/trips';
 
@@ -37,7 +37,7 @@ export const useTrips = create<TripsState>()((set, get) => ({
       // there, once, each part with its share of the timetable (0.64.3: only here, never on a
       // sync or an add, so nothing synced in or edited is regenerated or replaced).
       // A time to leave by from before 0.67.0 is a stay until then (`asStay`).
-      const trips = splitAllNights(staysOfOld(saved), Date.now());
+      const trips = splitAllNights(staysOfOld(mended(saved)), Date.now());
       log('trips.load', { count: trips.length, split: trips.length - saved.length });
       set({ trips, loaded: true });
       if (trips !== saved) void tripsList.save(saved, trips, true).catch(() => undefined);

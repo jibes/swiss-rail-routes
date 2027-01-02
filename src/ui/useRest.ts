@@ -6,7 +6,7 @@ import { optionsKey, UNDER_WAY_MS } from '../core/answers';
 import type { Leg } from '../core/model';
 import type { LiveState } from '../core/live';
 import type { PlannedChain } from '../core/planner/plan';
-import { restChain, withRest } from '../core/replan';
+import { restChain, restLegs, withRest } from '../core/replan';
 import { isPlanned, zurichTime, type PlannedTrip, type Trip } from '../core/trip';
 import { log } from '../io/log';
 import { PlanningUnavailable, WorkerError } from '../io/ojp';
@@ -94,7 +94,7 @@ export function useRest(
     id: restId(trip.id),
     route: ahead.route,
     chain,
-    legs: [],
+    legs: chain && restLegs(trip, ahead.point, chain),
     editedAt: undefined,
   };
   return {

@@ -189,6 +189,16 @@ export function undo<T extends Trip>(t: T): T {
   return { ...t, ...t.previous, version: t.version + 1, previous: undefined };
 }
 
+/**
+ * Trips saved with fewer legs than connections (0.68.0–0.72.0: going back under way to the train
+ * first planned), their last stations lost: as they were before that change.
+ */
+export function mended(trips: Trip[]): Trip[] {
+  const short = (t: TripVersion) => !!t.chain && (t.legs?.length ?? 0) < t.chain.connections.length;
+  if (!trips.some((t) => short(t) && t.previous && !short(t.previous))) return trips;
+  return trips.map((t) => (short(t) && t.previous && !short(t.previous) ? undo(t) : t));
+}
+
 /** The expected arrival of a trip from live data, when there is some (see expectedArrival). */
 export type ArrivalOf = (t: Trip) => number | undefined;
 

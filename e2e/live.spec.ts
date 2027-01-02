@@ -367,6 +367,35 @@ test('under way, another connection is taken from where you are, undone', async 
   await expect(strip.locator('[aria-pressed="true"]')).toHaveText(/^09:17/);
 });
 
+// Reported 2 Jan 2027: another train taken, then the one planned tapped again, no longer among
+// those found. It had lost its stations, and the trip crashed each time it was opened.
+test('under way, back to the train first planned, not found any more', async ({ page }) => {
+  await page.clock.install({ time: new Date(`${FIXTURE_DATE}T07:50:00Z`) });
+  await planShared(page, encodeTour({ ...acceptanceTours(FIXTURE_DATE).T5!, name: 'T5' }));
+  await page.clock.runFor('25:00');
+  const line = page.getByRole('list', { name: 'The trip', exact: true });
+  const end = await line.locator('.station').last().locator('.n').textContent();
+  await page.route(/\/trip$/, async (route) => {
+    const body = recordedFor('T5R', {
+      from: 'Zweilütschinen',
+      to: 'Kleine Scheidegg',
+      time: `${FIXTURE_DATE}T09:16`,
+    });
+    const without = body.replace(/<TripResult>.*?<\/TripResult>/gs, (r) =>
+      r.includes('<StartTime>' + FIXTURE_DATE + 'T08:17') ? '' : r,
+    );
+    expect(without).not.toBe(body);
+    await route.fulfill({ contentType: 'application/xml', body: without });
+  });
+  await page.getByRole('button', { name: 'Change trip' }).click();
+  const strip = page.getByRole('group', { name: 'Alternatives' });
+  await strip.getByRole('button', { name: /^09:18/ }).click();
+  await expect(strip.locator('[aria-pressed="true"]')).toHaveText(/^09:18/);
+  await strip.getByRole('button', { name: /^09:17/ }).click();
+  await expect(strip.locator('[aria-pressed="true"]')).toHaveText(/^09:17/);
+  await expect(line.locator('.station').last()).toContainText(end!);
+});
+
 // The app takes you to be on a train once it has left; missed after all, one tap says so, and
 // the next ones are offered from where it left you (0.68.0).
 test('not on this train: the next ones from where it left', async ({ page }) => {
