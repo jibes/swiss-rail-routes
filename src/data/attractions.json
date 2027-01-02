@@ -41,7 +41,7 @@
         },
         {
           "ref": "ch:1:sloid:77185",
-          "name": "Luzern, Verkehrshaus/Lido"
+          "name": "Luzern Verkehrshaus, Bahnhof"
         },
         {
           "ref": "ch:1:sloid:8459",
@@ -538,7 +538,7 @@
       "stops": [
         {
           "ref": "ch:1:sloid:88196",
-          "name": "Genève, Appia"
+          "name": "Genève, Appia/CICR"
         },
         {
           "ref": "ch:1:sloid:87058",
