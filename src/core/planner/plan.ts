@@ -20,7 +20,7 @@ import {
   visited,
   walkMinutes,
 } from './connection';
-import { pickOptions } from './options';
+import { arrivesAt, leavesAt, pickOptions } from './options';
 import { passesVias, stitched, type Query } from './stitch';
 
 /**
@@ -308,8 +308,9 @@ interface Beam {
 }
 
 const firstDep = (b: Beam) => ms(b.conns[0]!.dep);
-const lastArr = (b: Beam) => ms(b.conns.at(-1)!.arr);
-const total = (b: Beam) => (lastArr(b) - firstDep(b)) / MIN + b.penalty;
+/** By the times expected (0.72.0: a TGV 89 min late was scored, and recommended, as on time). */
+const leaves = (b: Beam) => ms(expectedDep(b.conns[0]!));
+const total = (b: Beam) => (ms(expectedArr(b.conns.at(-1)!)) - leaves(b)) / MIN + b.penalty;
 
 /** A plan from one start time, with every chain found (arrive-by picks among them). */
 type Planned = PlanResult & { chains: PlannedChain[] };
@@ -507,14 +508,13 @@ async function planFrom(
       trace('plan.failed', { leg: i });
       return { relaxed: relaxedOut, failedLeg: i, legs, chains: [] };
     }
-    // Keep the best chain per first departure, so options can differ; then the best overall.
+    // Keep the best chain of every first departure (0.72.0: the best six only, so the 19:36 was
+    // missing between the 19:33 and the 19:43); then the best overall.
     next.sort((a, b) => total(a) - total(b));
     const perStart = new Map<number, Beam>();
     for (const b of next) if (!perStart.has(firstDep(b))) perStart.set(firstDep(b), b);
-    const keep = new Set([...perStart.values()].slice(0, width));
+    const keep = new Set(perStart.values());
     for (const b of next) if (keep.size < width) keep.add(b);
-    keep.add(next.reduce((a, b) => (firstDep(b) < firstDep(a) ? b : a)));
-    keep.add(next.reduce((a, b) => (firstDep(b) > firstDep(a) ? b : a)));
     beams = [...keep];
   }
 
@@ -525,7 +525,7 @@ async function planFrom(
   const done = beams.map((b): PlannedChain => ({
     connections: b.conns,
     warnings: b.warnings,
-    score: total(b) + Math.max(0, firstDep(b) - start) / MIN,
+    score: total(b) + Math.max(0, leaves(b) - start) / MIN,
     dep: b.conns[0]!.dep,
     arr: b.conns.at(-1)!.arr,
   }));
@@ -576,11 +576,11 @@ export async function plan(tour: Tour, deps: PlanDeps): Promise<PlanResult> {
   for (let attempt = 0; attempt < 6; attempt++) {
     last = await planFrom(start, tour, deps, cache);
     // Every chain found, not only the three picked: a later one may still arrive in time.
-    let inTime = last.chains.filter((c) => ms(c.arr) <= by);
+    let inTime = last.chains.filter((c) => arrivesAt(c) <= by);
     // Regular trains are too late: one that needs a reservation beats leaving in the night.
     if (!inTime.length && start === dayStart && (deps.reservations ?? 'avoid') === 'avoid') {
       last = await planFrom(start, tour, deps, cache, 'include');
-      inTime = last.chains.filter((c) => ms(c.arr) <= by);
+      inTime = last.chains.filter((c) => arrivesAt(c) <= by);
     }
     deps.trace?.('plan.arriveBy', { attempt, inTime: inTime.length });
     if (inTime.length) {
@@ -588,12 +588,12 @@ export async function plan(tour: Tour, deps: PlanDeps): Promise<PlanResult> {
       const from = start;
       const byScore = inTime.map((c) => ({
         ...c,
-        score: c.score - Math.max(0, ms(c.dep) - from) / MIN + (by - ms(c.arr)) / MIN,
+        score: c.score - Math.max(0, leavesAt(c) - from) / MIN + (by - arrivesAt(c)) / MIN,
       }));
       const inDay = byScore.filter((c) => ms(c.dep) >= dayStart);
       return { ...result(last), ...pickOptions(inDay.length ? inDay : byScore, true) };
     }
-    const earliest = Math.min(...last.chains.map((c) => ms(c.arr)));
+    const earliest = Math.min(...last.chains.map(arrivesAt));
     const earlier =
       start - Math.max(60 * MIN, Number.isFinite(earliest) ? earliest - by + 30 * MIN : 0);
     start = inDayFrom(start, earlier);

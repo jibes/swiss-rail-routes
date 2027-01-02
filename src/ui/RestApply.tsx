@@ -4,7 +4,7 @@
 // ridden. While it plans the line says so; where no plan comes, the change can be dropped.
 import { useEffect, useState } from 'react';
 import type { PlanResult } from '../core/planner/plan';
-import { optionsKey } from '../core/answers';
+import { optionsKey, UNDER_WAY_MS } from '../core/answers';
 import { withRest } from '../core/replan';
 import { isPlanned, type PlannedTrip } from '../core/trip';
 import { log } from '../io/log';
@@ -51,6 +51,7 @@ export function RestApply({ trip }: { trip: PlannedTrip }) {
           { ...trip, id: restId(trip.id), route: draft, editedAt: undefined },
           ctrl.signal,
           false,
+          UNDER_WAY_MS,
         );
         if (ctrl.signal.aborted) return;
         log('replan.done', { trip: id, options: r.options?.length ?? 0, failedLeg: r.failedLeg });

@@ -1,7 +1,16 @@
 import { encodeTour } from '../tests/helpers/share';
 import { FIXTURE_DATE } from '../tests/acceptance/ojp';
 import { acceptanceTours } from '../tests/acceptance/tours';
-import { BEFORE, expect, newTrip, pick, planShared, recordedFor, test } from './fixtures';
+import {
+  BEFORE,
+  expect,
+  newTrip,
+  pick,
+  planShared,
+  recordedFor,
+  test,
+  recordAnswers,
+} from './fixtures';
 
 // T5 (Interlaken Ost 09:04 → Kleine Scheidegg), lived through with a controlled clock.
 // Live calls (/journey) are not recorded: the screen falls back to timetable times.
@@ -434,4 +443,42 @@ test('a delay is known on the list, and after a restart without the network', as
   answer = false;
   await page.reload();
   await expect(sub).toContainText('09:04 +7 · R62');
+});
+
+// Reported 2 Jan 2027: a TGV 89 min late kept without a word while trains went before it (0.72.0).
+test('the next train very late: another is offered, taken on a tap, undone', async ({ page }) => {
+  await page.clock.install({ time: new Date(`${FIXTURE_DATE}T07:50:00Z`) }); // 08:50 in Zürich
+  const answer = recordAnswers(page);
+  // What is asked once under way, from 09:04 on, is answered as the trip itself was.
+  await page.route(/\/trip$/, (r) =>
+    answer() ? r.fulfill({ contentType: 'application/xml', body: answer() }) : r.fallback(),
+  );
+  const call = (id: string, name: string, what: string, plan: string, est: string) =>
+    `<OnwardCall><siri:StopPointRef>ch:1:sloid:${id}</siri:StopPointRef><StopPointName><Text xml:lang="de">${name}</Text></StopPointName>` +
+    `<${what}><TimetabledTime>${FIXTURE_DATE}T${plan}:00Z</TimetabledTime><EstimatedTime>${FIXTURE_DATE}T${est}:00Z</EstimatedTime></${what}></OnwardCall>`;
+  await page.route(/\/journey$/, (route) =>
+    route.fulfill({
+      contentType: 'application/xml',
+      body: tripInfo(
+        call('7492:0:94927', 'Interlaken Ost', 'ServiceDeparture', '08:04', '10:04') +
+          call('7384:0:326658', 'Lauterbrunnen', 'ServiceArrival', '08:26', '10:26'),
+      ),
+    }),
+  );
+  await planShared(page, encodeTour({ ...acceptanceTours(FIXTURE_DATE).T5!, name: 'T5' }));
+  const offer = page.locator('.notice', { hasText: 'in Kleine Scheidegg at' });
+  await expect(offer).toContainText(
+    'R62 at 09:34 from Interlaken Ost: in Kleine Scheidegg at 10:38',
+  );
+  await page.screenshot({ path: 'test-results/sooner.png' });
+  await expect(page.getByRole('alert')).toHaveText('Connection in Lauterbrunnen will be missed');
+  await offer.getByRole('button', { name: 'Take it' }).click();
+  await expect(offer).toHaveCount(0);
+  await expect(page.locator('.trip-line .station').first()).not.toContainText('09:04');
+  await page.getByRole('button', { name: 'Undo last change' }).click();
+  await expect(offer).toBeVisible();
+  // Changing: the strip says both how late it leaves and how late it is there, or offers others.
+  await page.getByRole('button', { name: 'Change trip' }).click();
+  await expect(offer).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Alternatives' })).toBeVisible();
 });

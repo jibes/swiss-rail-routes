@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { optionsKey } from '../core/answers';
+import { optionsKey, UNDER_WAY_MS } from '../core/answers';
 import type { Leg } from '../core/model';
-import { leavesAt, planEarlier } from '../core/planner/options';
+import { arrivesAt, leavesAt, planEarlier } from '../core/planner/options';
 import type { PlanResult, PlannedChain } from '../core/planner/plan';
 import { dayOf, otherDay, type Trip } from '../core/trip';
 import { daysBetween } from '../core/stay';
@@ -19,7 +19,18 @@ interface Option {
   legs: Leg[];
 }
 
-const lateBy = (c: PlannedChain) => Math.round((leavesAt(c) - Date.parse(c.dep)) / 60_000);
+/** Minutes late, as expected, beside the timetable's time (0.72.0: the arrival's too). */
+function Late({ at, plan }: { at: number; plan: string }) {
+  const t = useT();
+  const n = Math.round((at - Date.parse(plan)) / 60_000);
+  return n > 0 ? (
+    <span className="late">
+      {' '}
+      <span aria-hidden="true">+{n}</span>
+      <span className="sr-only">{t('lateBy', { n })}</span>
+    </span>
+  ) : null;
+}
 const keyOf = (c: PlannedChain) => `${Date.parse(c.dep)}|${Date.parse(c.arr)}`;
 
 /**
@@ -98,7 +109,8 @@ export function OptionsBar({
     floor === undefined ||
     leavesAt(o.c) >= floor ||
     (!!trip.chain && keyOf(o.c) === keyOf(trip.chain));
-  const all = [...new Map([...extra, ...own, ...chosen].map((o) => [keyOf(o.c), o])).values()]
+  // The plan's own last: its delays are the newest known.
+  const all = [...new Map([...extra, ...chosen, ...own].map((o) => [keyOf(o.c), o])).values()]
     .filter(ahead)
     .sort((a, b) => Date.parse(a.c.dep) - Date.parse(b.c.dep));
   const noMore = none?.base === base && !none.failed ? none.dir : null;
@@ -156,6 +168,7 @@ export function OptionsBar({
           },
           undefined,
           false,
+          floor === undefined ? undefined : UNDER_WAY_MS,
         );
       const r = await (dir === 'later'
         ? ask({ ...trip.route, anchor: { departAt: zurichHm(at) } })
@@ -239,13 +252,7 @@ export function OptionsBar({
                   <b>
                     {hhmm(c.dep)}
                     {/* Late already, as the line says it. */}
-                    {lateBy(c) > 0 && (
-                      <span className="late">
-                        {' '}
-                        <span aria-hidden="true">+{lateBy(c)}</span>
-                        <span className="sr-only">{t('lateBy', { n: lateBy(c) })}</span>
-                      </span>
-                    )}
+                    <Late at={leavesAt(c)} plan={c.dep} />
                     {result?.recommended && keyOf(c) === keyOf(result.recommended) && (
                       <span
                         className="best"
@@ -268,6 +275,7 @@ export function OptionsBar({
                     {/* Under each option its arrival, always (review, 0.66.0: "back", a duration or
                         an arrival, by the trip; the duration is in the facts below). */}
                     {t('arrAt', { time: hhmm(c.arr) })}
+                    <Late at={arrivesAt(c)} plan={c.arr} />
                     {/* Arriving another day (a night train): said, as 09:28 alone reads as today. */}
                     {(() => {
                       const n = daysBetween(dayOf(Date.parse(c.dep)), dayOf(Date.parse(c.arr)));

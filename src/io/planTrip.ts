@@ -69,9 +69,14 @@ function join(key: string, r: Running, signal?: AbortSignal): Promise<PlanResult
 /**
  * Plans `trip`'s route (the same route asked twice shares one request). `keep: false` asks
  * without saving (more options from another time, the trip itself unchanged). `signal` stops
- * only this caller; the requests stop once every caller has.
+ * only this caller; the requests stop once every caller has. `maxAge`: no kept answer older (ms).
  */
-export function planRoute(trip: Trip, signal?: AbortSignal, keep = true): Promise<PlanResult> {
+export function planRoute(
+  trip: Trip,
+  signal?: AbortSignal,
+  keep = true,
+  maxAge?: number,
+): Promise<PlanResult> {
   const json = routeJson(trip);
   // The one choice of reservation trains (0.58.0: no setting): avoided where another goes.
   const reservations = 'avoid' as const;
@@ -101,7 +106,7 @@ export function planRoute(trip: Trip, signal?: AbortSignal, keep = true): Promis
       fromNow(JSON.parse(json) as Trip['route'], Date.now(), trip.editedAt),
       {
         trace: (event, data) => log(event, { trip: trip.id, ...(data as object) }),
-        fetchTrips: (q) => cachedTrips(q, ctrl.signal),
+        fetchTrips: (q) => cachedTrips(q, ctrl.signal, maxAge),
         templates: TEMPLATES,
         ga: GA,
         stop: (ref) => index.byRef(ref),

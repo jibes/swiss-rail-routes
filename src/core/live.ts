@@ -303,16 +303,21 @@ export const WATCH_NEXT_MIN = 20;
 export function journeysToWatch(state: LiveState, now: number): string[] {
   if (state.phase === 'done') return [];
   const soon = (r?: LiveRide) => {
-    const d = r?.stops[0]?.dep;
-    // Not one that has left (a train missed): nothing to watch there.
-    return d !== undefined && d > now && d - now <= WATCH_NEXT_MIN * 60_000;
+    const { dep: d, depPlan = d } = r?.stops[0] ?? {};
+    // Not one that has left (a train missed): nothing to watch there. Close by the timetable: one
+    // reported late was no longer asked about until close again, its delay as old (0.72.0).
+    return d !== undefined && d > now && Math.min(d, depPlan!) - now <= WATCH_NEXT_MIN * 60_000;
   };
   // Waiting (a stay, or before the first train): the train to board only once it is close.
   if (state.phase !== 'riding' && !soon(state.rides[state.current])) return [];
   const rides = [state.rides[state.current]];
   const next = state.rides[state.current + 1];
-  const dep = next?.stops[0]?.dep;
-  if (state.phase === 'riding' && dep !== undefined && dep - now <= WATCH_NEXT_MIN * 60_000)
+  const { dep, depPlan = dep } = next?.stops[0] ?? {};
+  if (
+    state.phase === 'riding' &&
+    dep !== undefined &&
+    Math.min(dep, depPlan!) - now <= WATCH_NEXT_MIN * 60_000
+  )
     rides.push(next);
   return rides.map((r) => r?.s.journey).filter((j): j is string => !!j);
 }

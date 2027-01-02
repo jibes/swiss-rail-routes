@@ -21,6 +21,8 @@ export interface KeptAnswer {
  * the day the timetable holds, so an answer is good until the day starts.
  */
 export const SAME_DAY_MS = 15 * 60_000;
+/** Under way a delay decides which train to take: no answer older than this (0.72.0). */
+export const UNDER_WAY_MS = 5 * 60_000;
 /** All answers together stay under this (about 8 MB); the oldest go first. */
 export const ANSWERS_MAX = 8_000_000;
 

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { platformKey } from '../core/say';
 import { held, onTime, type LiveState, type Risk } from '../core/live';
 import type { Section } from '../core/model';
+import type { Quicker } from '../core/quicker';
 import { towards } from '../core/rows';
 import type { PlannedTrip } from '../core/trip';
 import { undo } from '../core/trip';
@@ -121,9 +122,14 @@ export function UndoChange({ trip }: { trip: PlannedTrip }) {
 export function TripLive({
   live,
   change,
+  quicker,
+  take,
 }: {
   live: ReturnType<typeof useLive>;
   change: () => void;
+  /** Another train that gets you there sooner than the late next one (0.72.0), and taking it. */
+  quicker?: Quicker;
+  take: () => void;
 }) {
   const t = useT();
   const state = live.state;
@@ -166,6 +172,23 @@ export function TripLive({
                 </div>
               );
             })}
+          {quicker && (
+            <div role="status" className="notice">
+              <p>
+                {t(quicker.min === undefined ? 'instead' : 'quicker', {
+                  line: badge(quicker.ride),
+                  time: hhmm(quicker.ride.from.dep!),
+                  at: quicker.ride.from.name,
+                  to: quicker.to,
+                  arr: hhmm(quicker.arr),
+                  d: duration(quicker.min ?? 0),
+                })}
+              </p>
+              <button type="button" className="secondary" onClick={take}>
+                {t('takeTrain')}
+              </button>
+            </div>
+          )}
         </>
       )}
     </>

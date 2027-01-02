@@ -40,12 +40,16 @@ export async function forgetDay(day: string): Promise<void> {
   }
 }
 
-/** `fetchTrips`, answered from the device when it asked the same not long ago. */
-export async function cachedTrips(q: TripQuery, signal?: AbortSignal): Promise<Connection[]> {
+/** `fetchTrips`, answered from the device when it asked the same not long ago (`maxAge`, ms). */
+export async function cachedTrips(
+  q: TripQuery,
+  signal?: AbortSignal,
+  maxAge = Infinity,
+): Promise<Connection[]> {
   const key = answerKey(q);
   const now = Date.now();
   const kept = await get<KeptAnswer>(key, db()).catch(() => undefined);
-  if (kept && stillGood(kept, now) && Array.isArray(kept.connections)) {
+  if (kept && stillGood(kept, now) && now - kept.at < maxAge && Array.isArray(kept.connections)) {
     log('ojp.trip.kept', {
       from: q.origin.name,
       to: q.destination.name,

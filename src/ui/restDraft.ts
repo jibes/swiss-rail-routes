@@ -20,8 +20,8 @@ interface Drafts {
   drafts: Record<string, RestDraft>;
   set: (id: string, d: RestDraft) => void;
   discard: (id: string) => void;
-  /** The last plan of each trip's rest, with the stations it is for (`optionsKey`). */
-  plans: Record<string, { key: string; result: PlanResult }>;
+  /** The last plan of each trip's rest, with the stations it is for (`optionsKey`), and when. */
+  plans: Record<string, { key: string; result: PlanResult; at: number }>;
   planned: (id: string, key: string, result: PlanResult) => void;
 }
 
@@ -34,7 +34,8 @@ export const useRestDrafts = create<Drafts>((set) => ({
       return { drafts: rest };
     }),
   plans: {},
-  planned: (id, key, result) => set((s) => ({ plans: { ...s.plans, [id]: { key, result } } })),
+  planned: (id, key, result) =>
+    set((s) => ({ plans: { ...s.plans, [id]: { key, result, at: Date.now() } } })),
 }));
 
 /**
@@ -43,8 +44,16 @@ export const useRestDrafts = create<Drafts>((set) => ({
  */
 export function restDraft(trip: PlannedTrip, state: LiveState, now: number): RestDraft | null {
   if (state.phase !== 'riding' && state.phase !== 'waiting') return null;
-  const point = replanPoint(trip, state, now);
-  if (!point) return null;
+  return draftAt(trip, state, now);
+}
+
+/** The same also before the first train, by its timetable: to look for another when it is late. */
+export function draftAt(trip: PlannedTrip, state: LiveState, now: number): RestDraft | null {
+  const p = replanPoint(trip, state, now);
+  if (!p) return null;
+  const plan = state.rides[0]?.stops[0]?.depPlan;
+  const point =
+    state.phase === 'before' && plan !== undefined ? { ...p, at: Math.max(now, plan) } : p;
   return {
     point,
     route: remainingRoute(trip, point),

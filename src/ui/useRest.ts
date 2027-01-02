@@ -2,7 +2,7 @@
 // the connections from where you are, the one you are to take, and another made the trip's the
 // same way as a station changed (`withRest`), so Undo takes any of them back.
 import { useEffect, useMemo, useState } from 'react';
-import { optionsKey } from '../core/answers';
+import { optionsKey, UNDER_WAY_MS } from '../core/answers';
 import type { Leg } from '../core/model';
 import type { LiveState } from '../core/live';
 import type { PlannedChain } from '../core/planner/plan';
@@ -22,7 +22,10 @@ export const restId = (id: string) => `${id}-replan`;
 const sameTimes = (a: PlannedChain | undefined, b: PlannedChain) =>
   !!a && Date.parse(a.dep) === Date.parse(b.dep) && Date.parse(a.arr) === Date.parse(b.arr);
 
-/** `on`: the trip is being changed; only then are connections asked for. */
+/**
+ * `on`: the trip is being changed, or its next train runs late (0.72.0); only then are connections
+ * asked for, and again once older than `UNDER_WAY_MS`, the last ones staying meanwhile.
+ */
 export function useRest(
   trip: PlannedTrip | undefined,
   state: LiveState | undefined,
@@ -33,23 +36,31 @@ export function useRest(
   const index = useStopIndex();
   const update = useTrips((s) => s.update);
   const plan = useRestDrafts((s) => (trip ? s.plans[trip.id] : undefined));
-  const [failed, setFailed] = useState<{ key: string; unavailable: boolean; detail: string }>();
-  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState<{
+    key: string;
+    at: number;
+    unavailable: boolean;
+    detail: string;
+  }>();
   const key = ahead && ahead.route.waypoints.length >= 2 ? optionsKey(ahead.route) : '';
   const chain = useMemo(
     () => (trip && state && ahead ? restChain(trip, state, ahead.point, now) : undefined),
     [trip, state, ahead, now],
   );
   const known = !!key && plan?.key === key;
+  const fresh = known && now - plan!.at < UNDER_WAY_MS;
+  // Failed: not again at once, but not never.
+  const due = on && !!key && !fresh && !(failed?.key === key && now - failed.at < UNDER_WAY_MS);
 
   useEffect(() => {
-    if (!on || !key || known || !trip || !ahead) return;
+    if (!due || !trip || !ahead) return;
     const ctrl = new AbortController();
     log('rest.plan', { trip: trip.id, from: ahead.route.anchor });
     planRoute(
       { ...trip, id: restId(trip.id), route: ahead.route, editedAt: undefined },
       ctrl.signal,
       false,
+      UNDER_WAY_MS,
     )
       .then((r) => {
         if (ctrl.signal.aborted) return;
@@ -61,6 +72,7 @@ export function useRest(
         log('rest.fail', { trip: trip.id, e });
         setFailed({
           key,
+          at: Date.now(),
           unavailable: e instanceof PlanningUnavailable,
           detail: e instanceof WorkerError ? e.detail : e instanceof Error ? e.name : '',
         });
@@ -68,7 +80,7 @@ export function useRest(
     return () => ctrl.abort();
     // Asked once for these stations from here: the clock and live answers move on meanwhile.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [on, key, known, attempt]);
+  }, [due, key]);
 
   if (!trip || !ahead || !key) return null;
   // Earliest you can leave from there, to the minute: nothing before it is offered.
@@ -92,12 +104,11 @@ export function useRest(
     at: ahead.point.stop.name,
     floor: Math.max(now, leave),
     result: known ? plan!.result : null,
+    /** Recent enough to act on, also while the next answer is on its way. */
+    recent: known && now - plan!.at < 2 * UNDER_WAY_MS,
     planning: !known && !error,
     error,
-    retry: () => {
-      setFailed(undefined);
-      setAttempt((a) => a + 1);
-    },
+    retry: () => setFailed(undefined),
     choose: (c: PlannedChain, legs: Leg[]) => {
       if (sameTimes(chain, c)) return;
       log('rest.choose', { trip: trip.id, dep: hhmm(c.dep), arr: hhmm(c.arr) });

@@ -76,7 +76,7 @@ export function ShareSheet({
                   log('export.ics', { trip: trip.id });
                   // One event per train, made on the device.
                   const file = `${name.replace(/[^\p{L}\p{N}]+/gu, '-')}-${trip.route.date}.ics`;
-                  const ics = toIcs(name, trip.chain.connections, trip.id, new Date());
+                  const ics = toIcs(name, trip.chain.connections, trip.id, new Date(), t);
                   void shareFile(file, 'text/calendar', ics).catch((e: unknown) =>
                     log('export.fail', { e }),
                   );

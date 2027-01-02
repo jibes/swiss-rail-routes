@@ -2,7 +2,7 @@
 // Pure: the planner (or the app's cached ask) is injected.
 import type { Tour } from '../model';
 import { changesOf, dayOf, zurichTime } from '../trip';
-import { expectedDep, MIN, ms } from './connection';
+import { expectedArr, expectedDep, MIN, ms } from './connection';
 import type { PlannedChain, PlanResult } from './plan';
 
 const troubles = (c: PlannedChain) => c.warnings.filter((w) => w.severity !== 'info').length;
@@ -11,14 +11,24 @@ const troubles = (c: PlannedChain) => c.warnings.filter((w) => w.severity !== 'i
 export const leavesAt = (c: PlannedChain): number =>
   ms(c.connections[0] ? expectedDep(c.connections[0]) : c.dep);
 
+/** When it is expected to arrive, the same way. */
+export const arrivesAt = (c: PlannedChain): number => {
+  const last = c.connections.at(-1);
+  return ms(last ? expectedArr(last) : c.arr);
+};
+
 /**
- * Nobody would take `c`: `d` leaves later and arrives no later, at each stay too (an earlier train
+ * Nobody would take `c`, by the times expected (0.72.0: a TGV 89 min late was compared as on
+ * time): `d` leaves later and arrives no later, at each stay too (an earlier train
  * to a stay is more time there), with no more changes or warnings.
  */
 const beats = (d: PlannedChain, c: PlannedChain) =>
-  ms(d.dep) > ms(c.dep) &&
-  ms(d.arr) <= ms(c.arr) &&
-  d.connections.every((x, i) => ms(x.arr) <= ms(c.connections[i]?.arr ?? c.arr)) &&
+  leavesAt(d) > leavesAt(c) &&
+  arrivesAt(d) <= arrivesAt(c) &&
+  d.connections.every((x, i) => {
+    const y = c.connections[i];
+    return !y || ms(expectedArr(x)) <= ms(expectedArr(y));
+  }) &&
   changesOf(d.connections) <= changesOf(c.connections) &&
   troubles(d) <= troubles(c);
 
@@ -38,7 +48,7 @@ export function pickOptions(
   late = false,
 ): Pick<PlanResult, 'options' | 'recommended'> {
   if (!chains.length) return {};
-  const tie = (a: PlannedChain, b: PlannedChain) => (late ? ms(b.dep) - ms(a.dep) : 0);
+  const tie = (a: PlannedChain, b: PlannedChain) => (late ? leavesAt(b) - leavesAt(a) : 0);
   const perStart = new Map<number, PlannedChain>();
   for (const c of [...chains].sort((a, b) => a.score - b.score || tie(a, b)))
     if (!perStart.has(ms(c.dep))) perStart.set(ms(c.dep), c);

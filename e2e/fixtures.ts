@@ -241,3 +241,17 @@ export async function newTrip(page: Page, ...stations: string[]) {
   // A start alone: the search, asking where to, closed.
   if (stations.length === 1) await page.keyboard.press('Escape');
 }
+
+/** The last timetable answer `page` got, to answer the rides of the same trip with. */
+export function recordAnswers(page: Page) {
+  let xml = '';
+  page.on('response', (r) => {
+    // A body read after the page moved on is gone: the answer before it stays.
+    if (r.url().endsWith('/trip') && r.ok())
+      void r.text().then(
+        (t) => (xml = t || xml),
+        () => undefined,
+      );
+  });
+  return () => xml;
+}

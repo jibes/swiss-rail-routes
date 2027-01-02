@@ -21,6 +21,8 @@ import { RailLoader } from './RailLoader';
 
 const MapView = lazy(() => import('./MapView'));
 
+const mapOpen = () => (history.state as { map?: boolean } | null)?.map === true;
+
 /**
  * `#/s/<data>` (its trains; the rest comes fresh) or `#/j/<data>` (older: all of it): a trip
  * someone shared. Saving copies it to this device, and what arrives after that goes with it.
@@ -31,9 +33,19 @@ export function SharedTrip({ hash }: { hash: string }) {
   const add = useTrips((s) => s.add);
   const [trip, setTrip] = useState<PlannedTrip | null | undefined>(undefined);
   const [bare, setBare] = useState(false);
-  // Its map, over the trip: the address is the link's own (0.69.0).
-  const [map, setMap] = useState(false);
-  const closeMap = useCallback(() => setMap(false), []);
+  // Its map, over the trip: the address is the link's own (0.69.0), a step of the browser's
+  // history, so its Back closes the map (0.72.0: it left the trip).
+  const [map, setMap] = useState(mapOpen);
+  useEffect(() => {
+    const sync = () => setMap(mapOpen());
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, []);
+  const openMap = () => {
+    history.pushState({ map: true }, '');
+    setMap(true);
+  };
+  const closeMap = useCallback(() => history.back(), []);
   useLayer(map, closeMap);
   const shown = useRef<PlannedTrip | null>(null);
   const saved = useRef<string | null>(null);
@@ -116,12 +128,7 @@ export function SharedTrip({ hash }: { hash: string }) {
           <Icon name="back" />
         </button>
         <span className="sp" />
-        <button
-          type="button"
-          className="icon open-map"
-          aria-label={t('map')}
-          onClick={() => setMap(true)}
-        >
+        <button type="button" className="icon open-map" aria-label={t('map')} onClick={openMap}>
           <Icon name="map" />
         </button>
       </header>

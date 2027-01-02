@@ -57,14 +57,22 @@ describe('share link', () => {
 });
 
 describe('ics', () => {
-  const ics = toIcs('Graubünden; loop', chain, 'tour1', new Date('2026-11-01T12:00:00Z'));
+  const ics = toIcs('Graubünden; loop', chain, 'tour1', new Date('2026-11-01T12:00:00Z'), (k, p) =>
+    k === 'toward' ? `to ${p.to}` : `Pl. ${p.p}`,
+  );
   it('has one event per ride, UTC times, escaped text, CRLF', () => {
     expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(1);
     expect(ics).toContain('DTSTART:20261107T070900Z');
     expect(ics).toContain('DTEND:20261107T082300Z');
     expect(ics).toContain('SUMMARY:IR 38 Zürich HB → Chur');
-    expect(ics).toContain('LOCATION:Zürich HB (14)');
+    expect(ics).toContain('LOCATION:Zürich HB\\, Pl. 14');
     expect(ics).toContain('DESCRIPTION:Graubünden\\; loop');
+    // Where the train goes when it is not where you get off (0.72.0).
+    const on = { ...chain[0]!.sections[0]!, destination: 'St. Moritz' };
+    const far = toIcs('Tour', [{ ...chain[0]!, sections: [on] }], 't', new Date(0), (k, p) =>
+      k === 'toward' ? `to ${p.to}` : `Pl. ${p.p}`,
+    );
+    expect(far).toContain('DESCRIPTION:IR 38 to St. Moritz\\nTour');
     expect(ics.split('\r\n').every((l) => l.length <= 75)).toBe(true);
   });
 });

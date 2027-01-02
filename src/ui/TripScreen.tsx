@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { expectedArrival } from '../core/live';
+import { lateNext, quickerThan } from '../core/quicker';
 import {
   dropLine,
   entriesOf,
@@ -54,7 +55,7 @@ import { log } from '../io/log';
 import { RestApply } from './RestApply';
 import { staysOnDay } from '../core/stay';
 import { onwardFrom } from '../core/nights';
-import { restDraft, useRestDrafts } from './restDraft';
+import { draftAt, restDraft, useRestDrafts } from './restDraft';
 import { useRest } from './useRest';
 import { planAgain, reloadInto, useMovedTrains } from '../io/recheck';
 
@@ -137,7 +138,20 @@ export function TripScreen({ id }: { id: string }) {
   }, [liveTrip, live.state, live.now, pending, changing, riding, offTrain, currentKey]);
   const planner = usePlanner(trip);
   const following = !!liveTrip && !changing;
-  const rest = useRest(liveTrip, ahead?.opened.state, ahead, live.now, !!changing);
+  // Followed with the next train running late: is there another that gets you there sooner
+  // (0.72.0)? Looked for from where you are, offered, never taken by itself.
+  const late = following && !pending && live.state ? lateNext(live.state) : undefined;
+  const draft = useMemo(
+    () => ahead ?? (late && liveTrip ? draftAt(liveTrip, live.state!, live.now) : null),
+    [ahead, late, liveTrip, live.state, live.now],
+  );
+  const rest = useRest(liveTrip, draft?.opened.state, draft, live.now, !!changing || !!late);
+  // Taken before the first train, the trip may no longer be under way: its Undo stays until an edit.
+  const [took, setTook] = useState(false);
+  const quicker =
+    late && liveTrip && draft && rest?.recent
+      ? quickerThan(liveTrip, live.state!, late, rest.result, draft.point.at, live.now)
+      : undefined;
   const [open, setOpen] = useState<number | null>(null);
   // A change ahead left when the trip is no longer under way (arrived, moved off its day): nothing
   // would plan or offer to discard it (review, 0.65.0).
@@ -189,6 +203,7 @@ export function TripScreen({ id }: { id: string }) {
   const entries = entriesOf(route);
   const edit = (f: (r: Tour) => Tour) => {
     setChanging(changing || 'whole');
+    setTook(false);
     editRoute(id, f);
   };
   // Under way: the entries behind you, and an entry's place in the rest from where you are.
@@ -391,6 +406,7 @@ export function TripScreen({ id }: { id: string }) {
             (
               log('options.choose', { trip: id, dep: c.dep, arr: c.arr }),
               setChanging(changing || 'whole'),
+              setTook(false),
               update(id, (x) =>
                 compactTrip({
                   ...x,
@@ -601,8 +617,19 @@ export function TripScreen({ id }: { id: string }) {
       )}
 
       {/* Followed, what is live: progress, next step, risks; changing, only Undo (0.63.2). */}
-      {following && <TripLive live={live} change={() => setChanging('rest')} />}
-      {liveTrip && <UndoChange trip={liveTrip} />}
+      {following && (
+        <TripLive
+          live={live}
+          change={() => setChanging('rest')}
+          quicker={quicker}
+          take={() => {
+            if (!quicker || !rest) return;
+            rest.choose(quicker.chain, rest.result?.legs ?? []);
+            setTook(true);
+          }}
+        />
+      )}
+      {isPlanned(trip) && (liveTrip || took) && <UndoChange trip={trip} />}
       {liveTrip && <RestApply trip={liveTrip} />}
       {moved && (
         <p role="status" className="notice">
@@ -615,8 +642,9 @@ export function TripScreen({ id }: { id: string }) {
           {chain && !following && <TripFacts chain={chain} />}
           <PlanNotices
             state={
-              rest
-                ? rest.error
+              // Followed, looking for another train is not said, nor that it failed.
+              ahead && rest
+                ? rest.error && !following
                   ? rest.error.unavailable
                     ? 'unavailable'
                     : 'error'
@@ -627,9 +655,9 @@ export function TripScreen({ id }: { id: string }) {
                     ? (planner.status as 'error' | 'unavailable')
                     : 'done'
             }
-            detail={rest?.error?.detail ?? planner.detail}
-            result={rest ? rest.result : planner.result}
-            retry={rest ? rest.retry : planner.retry}
+            detail={(!following && rest?.error?.detail) || planner.detail}
+            result={ahead && rest ? (following ? null : rest.result) : planner.result}
+            retry={ahead && rest ? rest.retry : planner.retry}
           />
           {!following && !pending && optionsBar}
 

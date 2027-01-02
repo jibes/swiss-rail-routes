@@ -8,22 +8,15 @@ import { FIXTURE_DATE, ojpFor } from '../tests/acceptance/ojp';
 import { acceptanceTours } from '../tests/acceptance/tours';
 import { addWaypoint, newTour } from '../tests/helpers/edit';
 import { conn, DATE, ga, index, ref, ride, templates } from '../tests/helpers/timetable';
-import type { Page } from '@playwright/test';
-import { allowUnrecorded, BEFORE, expect, guard, planShared, test } from './fixtures';
-
-/** The last timetable answer `page` got, to answer the rides of the same trip with. */
-function recordAnswers(page: Page) {
-  let xml = '';
-  page.on('response', (r) => {
-    // A body read after the page moved on is gone: the answer before it stays.
-    if (r.url().endsWith('/trip') && r.ok())
-      void r.text().then(
-        (t) => (xml = t || xml),
-        () => undefined,
-      );
-  });
-  return () => xml;
-}
+import {
+  allowUnrecorded,
+  BEFORE,
+  expect,
+  guard,
+  planShared,
+  test,
+  recordAnswers,
+} from './fixtures';
 
 test('a shared trip opens as planned, without replanning, and saves to Trips', async ({ page }) => {
   const tour = { ...acceptanceTours(FIXTURE_DATE).T5!, name: 'Shared T5' };
@@ -111,6 +104,11 @@ test('the trip screen shares the exact timetable: a link that opens the same tri
   expect(asked).toHaveLength(2);
   expect(asked.every((q) => q.vias.length === 0)).toBe(true);
   await expect(other.locator('main')).toContainText(/\d+ stops?/);
+  // The browser's Back closes the map, not the trip (0.72.0).
+  await other.getByRole('button', { name: 'Map', exact: true }).click();
+  await expect(other.getByRole('heading', { level: 1 })).toHaveCount(0);
+  await other.goBack();
+  await expect(other.getByRole('heading', { level: 1 })).toHaveText('T5 shared');
   otherErrors.check();
   await other.close();
 });
