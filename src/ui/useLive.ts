@@ -5,7 +5,7 @@ import { useEffect, useMemo } from 'react';
 import { create } from 'zustand';
 import { expectedArrival, journeysToWatch, liveState } from '../core/live';
 import type { JourneyStatus } from '../core/ojp/journey';
-import { journeyQueryOf } from '../core/ojp/request';
+import { hasLive, journeyQueryOf } from '../core/ojp/request';
 import { isLive, isPlanned, type PlannedTrip as Trip } from '../core/trip';
 import { loadLive, saveLive } from '../io/liveAnswers';
 import { fetchJourney, ojpConfigured } from '../io/ojp';
@@ -60,7 +60,7 @@ export function LiveWatch() {
         ? [
             ...new Set(
               underWay(now, status).flatMap((t) =>
-                journeysToWatch(liveState(t.chain.connections, now, status), now),
+                journeysToWatch(liveState(t.chain.connections, now, status), now).filter(hasLive),
               ),
             ),
           ].join('|')

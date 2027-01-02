@@ -106,6 +106,7 @@ export const it = {
   reloadRelease: 'Rilascia per aggiornare',
   reloadDone: 'Aggiornato',
   reloadFailed: 'Non è stato possibile aggiornare tutto. Controlla la connessione.',
+  reloadAbroad: 'Nessun dato più recente per questi treni.',
   reloadOld: 'Questo viaggio è troppo vecchio per essere aggiornato.',
   timetableMoved: 'L’orario è cambiato da quando hai pianificato: {what}.',
   planAgain: 'Ripianifica',

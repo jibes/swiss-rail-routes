@@ -14,6 +14,7 @@ import {
   type PlannedChain,
 } from './planner/plan';
 import type { TripQuery } from './ojp/request';
+import { euPos, isEu, type Local } from './eu/plan';
 import { badge } from './say';
 import { stopKey } from './stops';
 import { isPlanned, type PlannedTrip, type Trip } from './trip';
@@ -27,6 +28,10 @@ export interface RefreshDeps {
   place?: (name: string) => LatLon | undefined;
   /** Today, `YYYY-MM-DD`: a train missing from a day gone by says nothing about it. */
   today: string;
+  /** Now, ms: a train that has left may be missing from the answer and is not gone. */
+  now?: number;
+  /** The app's own station for one named by a foreign operator (trips planned before 0.72.2). */
+  local?: Local;
 }
 
 export interface Refreshed {
@@ -36,6 +41,8 @@ export interface Refreshed {
   found: number;
   gone: number;
   failed: number;
+  /** Rides OJP does not know (abroad), left as planned. */
+  abroad: number;
 }
 
 /** Rides asked at once: a long trip stays quick, within the Worker's limit per client. */
@@ -98,6 +105,22 @@ const RECHECK_AFTER_H = 12;
 export function recheckDue(t: Trip, now: number): t is PlannedTrip {
   if (!isPlanned(t)) return false;
   const ahead = Date.parse(t.chain.dep) - now;
+  // A Swiss train planned by Transitous (a leg from or to abroad) has no live data until OJP is
+  // asked for it: at once, also under way, whatever the age of its timetable (0.72.2).
+  const soon = (dep?: string) =>
+    !!dep && Date.parse(dep) > now && Date.parse(dep) - now < RECHECK_DAYS * 86_400_000;
+  if (
+    t.chain.connections.some((c) =>
+      c.sections.some(
+        (s) =>
+          !!s.journey?.startsWith('eu:') &&
+          !isEu(s.from.stopRef) &&
+          !isEu(s.to.stopRef) &&
+          soon(s.from.dep),
+      ),
+    )
+  )
+    return true;
   return (
     ahead > 0 &&
     ahead < RECHECK_DAYS * 86_400_000 &&
@@ -112,11 +135,22 @@ export async function refreshChain(trip: PlannedTrip, deps: RefreshDeps): Promis
   const fresh = new Map<string, Section>();
   const missing: typeof asked = [];
   let failed = 0;
+  let abroad = 0;
+  // A station of the route keeps its ref, or the line would call it missed.
+  const routeRefs = new Set(trip.route.waypoints.map((w) => w.stopRef));
+  const own = (c: { stopRef: string; name: string }) => {
+    const at = euPos(c.stopRef);
+    return (at && !routeRefs.has(c.stopRef) && deps.local?.({ name: c.name, ...at })) || c;
+  };
   const one = async (x: (typeof asked)[number]) => {
-    const { from, to, journey } = x.s;
+    const from = { ...x.s.from, ...own(x.s.from) };
+    const to = { ...x.s.to, ...own(x.s.to) };
     if (!from.dep) return void failed++;
     // A ride abroad (Transitous, 0.33.0): OJP does not know it; it stays as planned.
-    if ([from.stopRef, to.stopRef, journey ?? ''].some((r) => r.startsWith('eu:'))) return;
+    if (isEu(from.stopRef) || isEu(to.stopRef)) return void abroad++;
+    // One within Switzerland that Transitous planned: OJP's own train, known by its number.
+    const foreign = !!x.s.journey?.startsWith('eu:');
+    const journey = foreign ? undefined : x.s.journey;
     const q: TripQuery = {
       // The station, not its platform: a platform may have changed, and OJP's own ids for some
       // platforms are not ids it takes back.
@@ -146,16 +180,24 @@ export async function refreshChain(trip: PlannedTrip, deps: RefreshDeps): Promis
           stopKey(a.from.stopRef) === stopKey(from.stopRef) &&
           stopKey(a.to.stopRef) === stopKey(to.stopRef),
       );
-    const same = journey
-      ? here.find((a) => a.journey === journey)
-      : here.find(
-          (a) =>
-            !!a.from.dep &&
-            Date.parse(a.from.dep) === Date.parse(from.dep!) &&
-            (!x.s.line || !a.line || a.line === x.s.line || a.number === x.s.line),
-        );
+    const leaving = () =>
+      here.filter((a) => Date.parse(a.from.dep ?? '') === Date.parse(from.dep!));
+    const number = /\d+$/.exec(x.s.line ?? '')?.[0];
+    const same = foreign
+      ? (leaving().find((a) => !!number && a.number === number) ??
+        leaving().find((a) => !!a.line && a.line === x.s.line) ??
+        (leaving().length === 1 ? leaving()[0] : undefined))
+      : journey
+        ? here.find((a) => a.journey === journey)
+        : here.find(
+            (a) =>
+              !!a.from.dep &&
+              Date.parse(a.from.dep) === Date.parse(from.dep!) &&
+              (!x.s.line || !a.line || a.line === x.s.line || a.number === x.s.line),
+          );
     if (same) fresh.set(`${x.ci}:${x.si}`, same);
-    else missing.push(x);
+    else if (foreign) abroad++;
+    else if (!(Date.parse(from.dep) < (deps.now ?? 0))) missing.push(x);
   };
   for (let i = 0; i < asked.length; i += AT_ONCE)
     await Promise.all(asked.slice(i, i + AT_ONCE).map(one));
@@ -217,5 +259,6 @@ export async function refreshChain(trip: PlannedTrip, deps: RefreshDeps): Promis
     found: fresh.size,
     gone: missing.length,
     failed,
+    abroad,
   };
 }

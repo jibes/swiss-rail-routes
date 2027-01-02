@@ -1,6 +1,7 @@
 // A trip's trains asked again (core/refresh.ts): past the device's own answers, as this is what
 // asking for the latest means. Its links too need the station list.
 import { encodeTripLink } from '../core/export/tripLink';
+import { localStop } from '../core/eu/leg';
 import { refreshChain, chainWarnings, type Refreshed } from '../core/refresh';
 import { placeByName, stopKey } from '../core/stops';
 import { dayOf, type PlannedTrip } from '../core/trip';
@@ -29,9 +30,19 @@ export async function reloadTrip(trip: PlannedTrip): Promise<Refreshed> {
     stop: (ref) => index.byRef(ref),
     place: placeByName(index),
     today: dayOf(Date.now()),
+    now: Date.now(),
+    local: localStop(index),
   });
-  const { rides, found, gone, failed } = out;
-  log('trip.reload', { trip: trip.id, rides, found, gone, failed, ms: performance.now() - t0 });
+  const { rides, found, gone, failed, abroad } = out;
+  log('trip.reload', {
+    trip: trip.id,
+    rides,
+    found,
+    gone,
+    failed,
+    abroad,
+    ms: performance.now() - t0,
+  });
   return out;
 }
 

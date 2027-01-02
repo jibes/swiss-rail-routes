@@ -105,6 +105,7 @@ export const de = {
   reloadRelease: 'Loslassen zum Aktualisieren',
   reloadDone: 'Aktuell',
   reloadFailed: 'Nicht alles konnte aktualisiert werden. Prüfe deine Verbindung.',
+  reloadAbroad: 'Für diese Züge gibt es keine neueren Daten.',
   reloadOld: 'Diese Reise liegt zu weit zurück, um sie zu aktualisieren.',
   timetableMoved: 'Der Fahrplan hat sich seit der Planung geändert: {what}.',
   planAgain: 'Neu planen',

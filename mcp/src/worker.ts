@@ -93,7 +93,7 @@ const CACHE_ENTRIES = 300;
 export interface WorkerOptions {
   url: string;
   /** Places a station abroad (its ref) and names Swiss stops in Transitous' answers (0.35.0). */
-  index?: Pick<StopSearch, 'byRef'>;
+  index?: Pick<StopSearch, 'byRef' | 'near'>;
   fetch?: typeof fetch;
   now?: () => number;
   budget?: CallBudget;

@@ -129,6 +129,12 @@ export function journeyQueryOf(journey: string): JourneyQuery | null {
   return m ? { day: m[1]!, journey: m[2]! } : null;
 }
 
+/** Whether OJP has live data for a journey: not one run abroad, nor one it numbers itself. */
+export const hasLive = (journey?: string) => {
+  const q = journeyQueryOf(journey ?? '');
+  return !!q && JOURNEY.test(q.journey);
+};
+
 const esc = (s: string) =>
   s.replace(
     /[<>&"']/g,

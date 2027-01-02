@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { platformKey } from '../core/say';
 import { held, onTime, type LiveState, type Risk } from '../core/live';
 import type { Section } from '../core/model';
+import { hasLive } from '../core/ojp/request';
 import type { Quicker } from '../core/quicker';
 import { towards } from '../core/rows';
 import type { PlannedTrip } from '../core/trip';
@@ -133,6 +134,8 @@ export function TripLive({
 }) {
   const t = useT();
   const state = live.state;
+  // A train abroad: no live data to come, so its time is the timetable's, and said so (0.72.2).
+  const none = !!state?.next && !hasLive(state.rides[state.next.ride]!.s.journey);
   return (
     <>
       {state && (
@@ -144,9 +147,9 @@ export function TripLive({
             // Where the times come from, said only when live data was asked for and did not come
             // (0.65.0: progress and source were said four ways under way; the line has the rest).
             source={
-              live.failed && (
+              (live.failed || none) && (
                 <p className="muted live-source">
-                  {live.fetchedAt
+                  {live.fetchedAt && !none
                     ? t('liveStale', { time: hhmm(live.fetchedAt) })
                     : t('liveOffline')}
                 </p>

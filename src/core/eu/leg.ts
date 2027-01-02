@@ -4,24 +4,33 @@
 import type { Connection, LatLon } from '../model';
 import type { TripQuery } from '../ojp/request';
 import { zurichDateTime } from '../ojp/request';
-import type { StopSearch } from '../stops';
+import { fold, type StopSearch } from '../stops';
 import { euConnections, pinEnds, transitousId, type Local } from './plan';
 import { CH_FEED } from './request';
 
 export const isEuLeg = (q: Pick<TripQuery, 'origin' | 'destination'>) =>
   [q.origin, q.destination].some((s) => s.ref.startsWith('eu:'));
 
-/** A Swiss stop Transitous names by its SLOID (`de-DELFI_ch:1:sloid:3000`) is the app's own. */
-export const localBySloid =
-  (index: Pick<StopSearch, 'byRef'>): Local =>
+/** A foreign operator's point for a station lies within this of the app's own. */
+const SAME_KM = 0.5;
+
+/**
+ * A Swiss stop is the app's own: named by its SLOID (`de-DELFI_ch:1:sloid:3000`), else by its
+ * name where it lies (0.72.2, reported: the French feed's "Basel SBB" stayed a station abroad,
+ * so its TGV Lyria to Zürich, 2 h late, was never asked about).
+ */
+export const localStop =
+  (index: Pick<StopSearch, 'byRef' | 'near'>): Local =>
   (p) => {
     const n = /ch:1:sloid:(\d+)/.exec(p.id ?? '')?.[1];
-    const s = n ? index.byRef(`ch:1:sloid:${Number(n)}`) : undefined;
+    const s = n
+      ? index.byRef(`ch:1:sloid:${Number(n)}`)
+      : index.near(p, SAME_KM).find((x) => /^ch:/.test(x.ref) && fold(x.name) === fold(p.name));
     return s ? { stopRef: s.ref, name: s.name } : undefined;
   };
 
 export interface EuLegDeps {
-  index: Pick<StopSearch, 'byRef'>;
+  index: Pick<StopSearch, 'byRef' | 'near'>;
   /** Posts a body to the Worker's /eu/plan; its JSON, or a throw on failure. */
   plan: (body: unknown) => Promise<unknown>;
   trace?: (event: string, data?: unknown) => void;
@@ -96,5 +105,5 @@ export async function euLeg(q: TripQuery, d: EuLegDeps): Promise<Connection[]> {
       }
     }
   }
-  return pinEnds(euConnections(answer, 0, localBySloid(d.index)), q, where);
+  return pinEnds(euConnections(answer, 0, localStop(d.index)), q, where);
 }

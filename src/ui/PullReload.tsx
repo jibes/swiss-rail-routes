@@ -6,13 +6,14 @@ import { RailLoader } from './RailLoader';
 /** How far the finger travels (px) before letting go reloads; the mark moves half of that. */
 const PULL = 120;
 
-export type ReloadSaid = 'reloadDone' | 'reloadFailed' | 'reloadOld' | null;
+export type ReloadSaid = 'reloadDone' | 'reloadFailed' | 'reloadOld' | 'reloadAbroad' | null;
 
 /** What a reload's outcome means for the person who asked. */
 export function saidOf(r: Refreshed, past: boolean): ReloadSaid {
-  if (r.found === 0 && r.gone === 0) return r.rides ? 'reloadFailed' : 'reloadDone';
-  if (past && r.found === 0) return 'reloadOld';
-  return r.failed ? 'reloadFailed' : 'reloadDone';
+  if (!r.found && !r.gone && r.failed) return 'reloadFailed';
+  if (past && !r.found && r.rides) return 'reloadOld';
+  if (r.failed) return 'reloadFailed';
+  return !r.found && !r.gone && r.abroad ? 'reloadAbroad' : 'reloadDone';
 }
 
 /** Runs one reload at a time, and says how it went for a few seconds. */

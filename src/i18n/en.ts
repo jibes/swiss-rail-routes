@@ -101,6 +101,7 @@ export const en = {
   reloadRelease: 'Release to update',
   reloadDone: 'Up to date',
   reloadFailed: 'Could not update everything. Check your connection.',
+  reloadAbroad: 'No newer data for these trains.',
   reloadOld: 'This trip is too long ago to update.',
   timetableMoved: 'The timetable has changed since you planned: {what}.',
   planAgain: 'Plan again',
